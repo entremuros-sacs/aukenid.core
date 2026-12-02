@@ -6,6 +6,11 @@
     <Project Path="cli/Aukenid.CLI.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/Aukenid.Core.Tests.csproj" />
+    <Folder Name="/unit/">
+      <Project Path="tests/unit/Aukenid.Core.UnitTests.csproj" />
+    </Folder>
+    <Folder Name="/integration/">
+      <Project Path="tests/integration/Aukenid.Core.IntegrationTests.csproj" />
+    </Folder>
   </Folder>
 </Solution>

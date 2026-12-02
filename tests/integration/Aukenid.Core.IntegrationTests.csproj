@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <Company>Entremuros SACS</Company>
+    <RootNamespace>Aukenid.Core.Tests</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,12 +21,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\src\Aukenid.Core.csproj" />
+    <ProjectReference Include="..\..\src\Aukenid.Core.csproj" />
   </ItemGroup>
 
   <Target Name="CopyOcrAssets" AfterTargets="Build">
     <PropertyGroup>
-      <_CoreOut>$(MSBuildThisFileDirectory)..\src\bin\$(Configuration)\net10.0\</_CoreOut>
+      <_CoreOut>$(MSBuildThisFileDirectory)..\..\src\bin\$(Configuration)\net10.0\</_CoreOut>
     </PropertyGroup>
     <ItemGroup>
       <_OcrNative Include="$(_CoreOut)libtesseract*.dylib;$(_CoreOut)libleptonica*.dylib;$(_CoreOut)tesseract*.dll;$(_CoreOut)leptonica*.dll" />
