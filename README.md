@@ -11,6 +11,7 @@ Not for commercial or any other unauthorized usage.
 - `src/` — packable library (`dotnet pack`)
 - `cli/` — C# interactive console app (`Aukenid.CLI`) used to run the core
 - `tests/` — unit tests
+- `tests/functional/` — promptfoo multi-turn functional suite (`test-cli.py` stdio driver + `promptfooconfig.yaml`)
 
 ## Build and test
 
@@ -30,6 +31,25 @@ dotnet run --project cli/Aukenid.CLI.csproj -- --gguf /path/to/model.gguf
 ```
 
 The app loads the model, prints a short help, then keeps the conversation until you type `exit`, `quit`, or `end`.
+
+## Functional testing
+
+The multi-turn functional suite lives in `tests/functional/` and uses [promptfoo](https://promptfoo.dev/) with the `aukenid.CLI` in `--machine` mode driven through a long-lived stdio subprocess.
+
+- `tests/functional/test-cli.py` — stdio driver. Launches the CLI once, sends each user prompt on stdin, and reads the assistant reply from stdout until `__TURN_END__`. `ConversationStore` lives inside the CLI process, so conversation history persists across turns naturally (no `--batch`, no JSON replay, no env vars).
+- `tests/functional/promptfooconfig.yaml` — 12 multi-turn test scenarios across 5 categories (constraint persistence, mid-stream pivot, ambiguity resolution, error correction, long-context state tracking), graded with LLM-as-a-Judge `llm-rubric` assertions over the full transcript.
+
+Models are auto-discovered from the Aukenid Desktop app-data `Models` folder (`~/Library/Application Support/Aukenid/Models` on macOS); if multiple `.gguf` files are present you're prompted to pick one. No environment variables are required.
+
+```bash
+# Build the CLI
+dotnet build cli/Aukenid.CLI.csproj -c Release
+
+# Run the promptfoo suite (requires Node.js 18+ and an OpenAI key for the simulated user + judge)
+cd tests/functional
+npm install -g promptfoo
+promptfoo eval
+```
 
 ## Optional GPU backends
 

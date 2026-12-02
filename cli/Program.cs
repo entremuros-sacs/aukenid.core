@@ -1,17 +1,17 @@
-namespace Aukenid.CLI;
-
 using System;
 using System.Collections.Generic;
 using System.IO;
-	using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-	using Aukenid.Core.Attachments;
-	using Aukenid.Core.Contracts;
-	using Aukenid.Core.Data;
+
+using Aukenid.Core.Attachments;
+using Aukenid.Core.Contracts;
+using Aukenid.Core.Data;
 using Aukenid.Core.Engine;
 using Aukenid.Core.Services;
+
+namespace Aukenid.CLI;
 
 internal sealed class Program
 {
@@ -57,11 +57,12 @@ internal sealed class Program
             Aukenid.CLI
 
             Usage:
-              dotnet run --project cli/Aukenid.CLI.csproj -- --gguf <path.gguf> [--template <name>]
+              dotnet run --project cli/Aukenid.CLI.csproj -- --gguf <path.gguf> [--template <name>] [--machine]
 
             Options:
               --gguf <path>          Required path to local .gguf model file
               --template <name>      Optional chat template name (passed to LlamaSharpChatEngine.UseTemplate)
+              --machine              Machine mode: suppress UI chrome, status on stderr, emits __TURN_END__ after each reply
               -h | --help            Show help
 
             See:
@@ -73,6 +74,7 @@ internal sealed class Program
     {
         string? gguf = null;
         string? template = null;
+        bool machine = false;
         var showHelp = false;
 
         for (var index = 0; index < args.Length; index++)
@@ -95,6 +97,10 @@ internal sealed class Program
                     template = NextValue(args, ref index, "--template");
                     break;
 
+                case "--machine":
+                    machine = true;
+                    break;
+
                 default:
                     if (arg.StartsWith("-", StringComparison.Ordinal))
                     {
@@ -104,7 +110,7 @@ internal sealed class Program
             }
         }
 
-        return new CliOptions(gguf, template, showHelp);
+        return new CliOptions(gguf, template, showHelp, machine);
     }
 
     private static string NextValue(string[] args, ref int index, string option)
@@ -122,15 +128,13 @@ internal sealed class Program
 internal sealed class CliApp
 {
     private readonly HashSet<string> _exitWords = new(StringComparer.OrdinalIgnoreCase) { "exit", "quit", "end" };
-
     private readonly List<string> _stickyAttachmentNames = [];
     private readonly AttachmentReaderRegistry _attachmentReaders = new();
-
     private ConversationStore? _conversationStore;
     private TurnOrchestrator? _turnOrchestrator;
     private ThreadDto? _activeThread;
-
     private CancellationTokenSource? _activeTurnCts;
+    private bool _machineMode = false;
 
     public CliApp() { }
 
@@ -151,31 +155,39 @@ internal sealed class CliApp
             engine.UseTemplate(options.Template);
         }
 
-	    var storeRoot = Path.Combine(Path.GetTempPath(), "Aukenid", "cli");
-	    _conversationStore = new ConversationStore(storeRoot);
-	    _activeThread = _conversationStore.CreateThread("CLI", ConversationStore.TemporalFolder);
+        var storeRoot = Path.Combine(Path.GetTempPath(), "Aukenid", "cli");
+        _conversationStore = new ConversationStore(storeRoot);
+        _activeThread = _conversationStore.CreateThread("CLI", ConversationStore.TemporalFolder);
 
-	    var webEnricher = new WebEnricher(new StartpageSearchProvider(), new WebFetchService());
-	    var scholarEnricher = new ScholarEnricher(new SemanticScholarProvider());
-	    var wikiEnricher = new WikiEnricher(new WikipediaProvider());
-	    var documentTool = new DocumentTool(_conversationStore);
-	    _turnOrchestrator = new TurnOrchestrator(engine, _conversationStore, _attachmentReaders, webEnricher, scholarEnricher, wikiEnricher, documentTool);
+        var webEnricher = new WebEnricher(new StartpageSearchProvider(), new WebFetchService());
+        var scholarEnricher = new ScholarEnricher(new SemanticScholarProvider());
+        var wikiEnricher = new WikiEnricher(new WikipediaProvider());
+        var documentTool = new DocumentTool(_conversationStore);
+        _turnOrchestrator = new TurnOrchestrator(engine, _conversationStore, _attachmentReaders, webEnricher, scholarEnricher, wikiEnricher, documentTool);
 
-        Console.WriteLine($"Loading {Path.GetFileName(ggufPath)} ...");
-	    await engine.LoadModelAsync(ggufPath, CancellationToken.None);
+        var statusWriter = _machineMode ? Console.Error : Console.Out;
 
-	    var modelName = engine.ActiveModelName ?? Path.GetFileNameWithoutExtension(ggufPath);
-        Console.WriteLine($"Ready ({modelName}). Type /help for commands. Type exit/quit/end to stop.");
-        Console.WriteLine();
+        statusWriter.WriteLine($"Loading {Path.GetFileName(ggufPath)} ...");
+        await engine.LoadModelAsync(ggufPath, CancellationToken.None);
 
-        PrintHelp();
+        var modelName = engine.ActiveModelName ?? Path.GetFileNameWithoutExtension(ggufPath);
+        statusWriter.WriteLine($"Ready ({modelName}).");
+
+        if (!_machineMode)
+        {
+            statusWriter.WriteLine(" Type /help for commands. Type exit/quit/end to stop.");
+            statusWriter.WriteLine();
+            PrintHelp();
+        }
 
         using var shutdownCts = new CancellationTokenSource();
         using var cancel = new CtrlCCancellation(shutdownCts, () => _activeTurnCts);
 
         while (!shutdownCts.IsCancellationRequested)
         {
-            Console.Write("you> ");
+            if (!_machineMode)
+                Console.Write("you> ");
+
             var line = Console.ReadLine();
             if (line is null)
             {
@@ -196,11 +208,11 @@ internal sealed class CliApp
 
             if (text.StartsWith("/", StringComparison.Ordinal))
             {
-	            HandleCommand(text);
+                HandleCommand(text);
                 continue;
             }
 
-	        await HandleUserMessageAsync(text, shutdownCts.Token);
+            await HandleUserMessageAsync(text, shutdownCts.Token);
         }
 
         return 0;
@@ -225,81 +237,87 @@ internal sealed class CliApp
         return true;
     }
 
-	private async Task HandleUserMessageAsync(string text, CancellationToken shutdownToken)
+    private async Task HandleUserMessageAsync(string text, CancellationToken shutdownToken)
     {
         _activeTurnCts?.Dispose();
         _activeTurnCts = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
 
-	    if (_conversationStore is null || _turnOrchestrator is null || _activeThread is null)
-	    {
-	        Console.WriteLine();
-	        Console.WriteLine("[not initialized]");
-	        Console.WriteLine();
-	        return;
-	    }
+        if (_conversationStore is null || _turnOrchestrator is null || _activeThread is null)
+        {
+            Console.WriteLine();
+            Console.WriteLine("[not initialized]");
+            Console.WriteLine();
+            return;
+        }
 
         try
         {
-            Console.Write("aukenid> ");
-	        var existing = _conversationStore.ListMessages(_activeThread.Id);
-	        var isFirstMessage = existing.Count == 0;
-	        var parentId = existing.LastOrDefault()?.Id;
+            if (!_machineMode)
+                Console.Write("aukenid> ");
 
-	        var userMessageId = Guid.CreateVersion7().ToString();
-	        var assistantMessageId = Guid.CreateVersion7().ToString();
-	        var storedAttachments = _stickyAttachmentNames.Count > 0
-	            ? _stickyAttachmentNames.ToArray()
-	            : Array.Empty<string>();
+            var existing = _conversationStore.ListMessages(_activeThread.Id);
+            var isFirstMessage = existing.Count == 0;
+            var parentId = existing.LastOrDefault()?.Id;
 
-	        _conversationStore.SaveMessage(new MessageDto(
-	            userMessageId,
-	            _activeThread.Id,
-	            parentId,
-	            "user",
-	            text,
-	            DateTimeOffset.UtcNow,
-	            storedAttachments.Length == 0 ? null : storedAttachments));
+            var userMessageId = Guid.CreateVersion7().ToString();
+            var assistantMessageId = Guid.CreateVersion7().ToString();
+            var storedAttachments = _stickyAttachmentNames.Count > 0
+                ? _stickyAttachmentNames.ToArray()
+                : Array.Empty<string>();
 
-	        var result = await _turnOrchestrator.ExecuteAsync(
-	            new TurnOrchestrator.TurnRequest(
-	                _activeThread.Id,
-	                userMessageId,
-	                assistantMessageId,
-	                parentId,
-	                text,
-	                isFirstMessage,
-	                AlreadyHaveUserMessage: false,
-	                DocumentPanelOpen: false,
-	                ExistingMessages: existing,
-	                StoredAttachmentNames: storedAttachments),
-	            new CliTurnEventSink(),
-	            tryBuildKnowledgeTurnAsync: null,
-	            _activeTurnCts.Token);
+            _conversationStore.SaveMessage(new MessageDto(
+                userMessageId,
+                _activeThread.Id,
+                parentId,
+                "user",
+                text,
+                DateTimeOffset.UtcNow,
+                storedAttachments.Length == 0 ? null : storedAttachments));
 
-	        PrintPlan(result.Plan);
+            var result = await _turnOrchestrator.ExecuteAsync(
+                new TurnOrchestrator.TurnRequest(
+                    _activeThread.Id,
+                    userMessageId,
+                    assistantMessageId,
+                    parentId,
+                    text,
+                    isFirstMessage,
+                    AlreadyHaveUserMessage: false,
+                    DocumentPanelOpen: false,
+                    ExistingMessages: existing,
+                    StoredAttachmentNames: storedAttachments),
+                new CliTurnEventSink(_machineMode),
+                tryBuildKnowledgeTurnAsync: null,
+                _activeTurnCts.Token);
 
-	        var assistantContent = result.Content;
-	        if (result.ToolWarning is not null)
-	        {
-	            assistantContent = string.IsNullOrWhiteSpace(assistantContent)
-	                ? $"%%auk:{result.ToolWarning}%%"
-	                : $"%%auk:{result.ToolWarning}%%\n\n" + assistantContent;
-	        }
+            if (!_machineMode)
+                PrintPlan(result.Plan);
 
-	        if (!string.IsNullOrWhiteSpace(assistantContent))
-	        {
-	            _conversationStore.SaveMessage(new MessageDto(
-	                assistantMessageId,
-	                _activeThread.Id,
-	                userMessageId,
-	                "Aukenid",
-	                assistantContent,
-	                DateTimeOffset.UtcNow));
-	        }
+            var assistantContent = result.Content;
+            if (result.ToolWarning is not null)
+            {
+                assistantContent = string.IsNullOrWhiteSpace(assistantContent)
+                    ? $"%%auk:{result.ToolWarning}%%"
+                    : $"%%auk:{result.ToolWarning}%%\n\n" + assistantContent;
+            }
 
-	        WriteAssistantReply(assistantContent);
+            if (!string.IsNullOrWhiteSpace(assistantContent))
+            {
+                _conversationStore.SaveMessage(new MessageDto(
+                    assistantMessageId,
+                    _activeThread.Id,
+                    userMessageId,
+                    "Aukenid",
+                    assistantContent,
+                    DateTimeOffset.UtcNow));
+            }
 
-            Console.WriteLine();
+            WriteAssistantReply(assistantContent);
+
+            if (_machineMode)
+                Console.WriteLine("__TURN_END__");
+            else
+                Console.WriteLine();
         }
         catch (OperationCanceledException)
         {
@@ -334,7 +352,7 @@ internal sealed class CliApp
         Console.WriteLine(sources);
     }
 
-	private void HandleCommand(string input)
+    private void HandleCommand(string input)
     {
         var parsed = CommandLine.Parse(input);
         switch (parsed.Command)
@@ -344,37 +362,40 @@ internal sealed class CliApp
                 return;
 
             case "/attach":
-	            HandleAttach(parsed.Rest);
+                HandleAttach(parsed.Rest);
                 return;
 
             case "/save-doc":
-	            HandleSaveDoc(parsed.Rest);
+                HandleSaveDoc(parsed.Rest);
                 return;
 
             case "/save-thread":
-	            HandleSaveThread(parsed.Rest);
+                HandleSaveThread(parsed.Rest);
                 return;
 
             case "/new":
             case "/new-thread":
-	            HandleNewThread();
+                HandleNewThread();
                 return;
 
             default:
-                Console.WriteLine("Unknown command. Type /help.");
-                Console.WriteLine();
+                if (!_machineMode)
+                {
+                    Console.WriteLine("Unknown command. Type /help.");
+                    Console.WriteLine();
+                }
                 return;
         }
     }
 
-	private void HandleAttach(string rest)
+    private void HandleAttach(string rest)
     {
-	    if (_conversationStore is null || _activeThread is null)
-	    {
-	        Console.WriteLine("[not initialized]");
-	        Console.WriteLine();
-	        return;
-	    }
+        if (_conversationStore is null || _activeThread is null)
+        {
+            Console.WriteLine("[not initialized]");
+            Console.WriteLine();
+            return;
+        }
 
         if (string.IsNullOrWhiteSpace(rest))
         {
@@ -383,28 +404,28 @@ internal sealed class CliApp
             return;
         }
 
-	    var storedName = _conversationStore.SaveAttachment(_activeThread.Id, rest);
-	    if (storedName is null)
-	    {
-	        Console.WriteLine("Attach failed.");
-	        Console.WriteLine();
-	        return;
-	    }
+        var storedName = _conversationStore.SaveAttachment(_activeThread.Id, rest);
+        if (storedName is null)
+        {
+            Console.WriteLine("Attach failed.");
+            Console.WriteLine();
+            return;
+        }
 
-	    _stickyAttachmentNames.Add(storedName);
-	    Console.WriteLine($"Attached: {storedName}");
+        _stickyAttachmentNames.Add(storedName);
+        Console.WriteLine($"Attached: {storedName}");
 
         Console.WriteLine();
     }
 
-	private void HandleSaveDoc(string rest)
+    private void HandleSaveDoc(string rest)
     {
-	    if (_conversationStore is null || _activeThread is null)
-	    {
-	        Console.WriteLine("[not initialized]");
-	        Console.WriteLine();
-	        return;
-	    }
+        if (_conversationStore is null || _activeThread is null)
+        {
+            Console.WriteLine("[not initialized]");
+            Console.WriteLine();
+            return;
+        }
 
         if (string.IsNullOrWhiteSpace(rest))
         {
@@ -413,30 +434,30 @@ internal sealed class CliApp
             return;
         }
 
-	    var content = _conversationStore.ReadDocument(_activeThread.Id);
-	    if (content is null)
-	    {
-	        Console.WriteLine("No document exists yet.");
-	        Console.WriteLine();
-	        return;
-	    }
+        var content = _conversationStore.ReadDocument(_activeThread.Id);
+        if (content is null)
+        {
+            Console.WriteLine("No document exists yet.");
+            Console.WriteLine();
+            return;
+        }
 
-	    var fullPath = Path.GetFullPath(rest);
-	    Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-	    File.WriteAllText(fullPath, content);
-	    Console.WriteLine($"Saved document ({content.Length} chars).");
+        var fullPath = Path.GetFullPath(rest);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        File.WriteAllText(fullPath, content);
+        Console.WriteLine($"Saved document ({content.Length} chars).");
 
         Console.WriteLine();
     }
 
-	private void HandleSaveThread(string rest)
+    private void HandleSaveThread(string rest)
     {
-	    if (_conversationStore is null || _activeThread is null)
-	    {
-	        Console.WriteLine("[not initialized]");
-	        Console.WriteLine();
-	        return;
-	    }
+        if (_conversationStore is null || _activeThread is null)
+        {
+            Console.WriteLine("[not initialized]");
+            Console.WriteLine();
+            return;
+        }
 
         if (string.IsNullOrWhiteSpace(rest))
         {
@@ -445,33 +466,33 @@ internal sealed class CliApp
             return;
         }
 
-	    var thread = _conversationStore.ListThreads().FirstOrDefault(t => t.Id == _activeThread.Id);
-	    if (thread is null)
-	    {
-	        Console.WriteLine("Thread not found.");
-	        Console.WriteLine();
-	        return;
-	    }
+        var thread = _conversationStore.ListThreads().FirstOrDefault(t => t.Id == _activeThread.Id);
+        if (thread is null)
+        {
+            Console.WriteLine("Thread not found.");
+            Console.WriteLine();
+            return;
+        }
 
-	    var messages = _conversationStore.ListMessages(_activeThread.Id);
-	    var markdown = ConversationMarkdown.BuildHeader(thread) + string.Concat(messages.Select(ConversationMarkdown.FormatMessageBlock));
+        var messages = _conversationStore.ListMessages(_activeThread.Id);
+        var markdown = ConversationMarkdown.BuildHeader(thread) + string.Concat(messages.Select(ConversationMarkdown.FormatMessageBlock));
 
-	    var fullPath = Path.GetFullPath(rest);
-	    Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-	    File.WriteAllText(fullPath, markdown);
-	    Console.WriteLine($"Saved thread ({markdown.Length} chars).");
+        var fullPath = Path.GetFullPath(rest);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        File.WriteAllText(fullPath, markdown);
+        Console.WriteLine($"Saved thread ({markdown.Length} chars).");
 
         Console.WriteLine();
     }
 
-	private void HandleNewThread()
+    private void HandleNewThread()
     {
-	    if (_conversationStore is null)
-	    {
-	        Console.WriteLine("[not initialized]");
-	        Console.WriteLine();
-	        return;
-	    }
+        if (_conversationStore is null)
+        {
+            Console.WriteLine("[not initialized]");
+            Console.WriteLine();
+            return;
+        }
 
         if (!Confirm("Start a new thread? This clears chat transcript and attachments. Are you sure? (y/N) "))
         {
@@ -479,51 +500,53 @@ internal sealed class CliApp
             return;
         }
 
-	    if (_activeThread is not null)
-	    {
-	        var doc = _conversationStore.ReadDocument(_activeThread.Id);
-	        if (!string.IsNullOrWhiteSpace(doc))
-	        {
-	            if (Confirm("Document exists. Save a copy before starting a new thread? (y/N) "))
-	            {
-	                Console.Write("Path for document (.md): ");
-	                var path = (Console.ReadLine() ?? string.Empty).Trim();
-	                if (path.Length > 0)
-	                {
-	                    var fullPath = Path.GetFullPath(path);
-	                    Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-	                    File.WriteAllText(fullPath, doc);
-	                }
-	            }
-	        }
-	    }
+        if (_activeThread is not null)
+        {
+            var doc = _conversationStore.ReadDocument(_activeThread.Id);
+            if (!string.IsNullOrWhiteSpace(doc))
+            {
+                if (Confirm("Document exists. Save a copy before starting a new thread? (y/N) "))
+                {
+                    Console.Write("Path for document (.md): ");
+                    var path = (Console.ReadLine() ?? string.Empty).Trim();
 
-	    _stickyAttachmentNames.Clear();
-	    _activeThread = _conversationStore.CreateThread("CLI", ConversationStore.TemporalFolder);
+                    if (path.Length > 0)
+                    {
+                        var fullPath = Path.GetFullPath(path);
+                        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+                        File.WriteAllText(fullPath, doc);
+                    }
+                }
+            }
+        }
+
+        _stickyAttachmentNames.Clear();
+        _activeThread = _conversationStore.CreateThread("CLI", ConversationStore.TemporalFolder);
         Console.WriteLine("New thread started.");
         Console.WriteLine();
     }
 
-	private sealed class CliTurnEventSink : ITurnEventSink
-	{
-	    public void Emit(ITurnEvent @event)
-	    {
-	        // Best-effort compatibility: the desktop consumes every event, the CLI only
-	        // prints a small subset (progress/status). Token streaming is intentionally
-	        // handled via the final aggregated assistant reply.
-	        if (@event is PendingEvent pending)
-	        {
-	            if (pending.PageFrom is not null || pending.PageTo is not null)
-	            {
-	                Console.WriteLine($"[{pending.Key} {pending.PageFrom}-{pending.PageTo}]");
-	            }
-	            else
-	            {
-	                Console.WriteLine($"[{pending.Key}]");
-	            }
-	        }
-	    }
-	}
+    private sealed class CliTurnEventSink(bool machineMode) : ITurnEventSink
+    {
+        private readonly bool _machineMode = machineMode;
+
+        public void Emit(ITurnEvent @event)
+        {
+            // Best-effort compatibility: the desktop consumes every event, the CLI only
+            // prints a small subset (progress/status). Token streaming is intentionally
+            // handled via the final aggregated assistant reply.
+            if (@event is PendingEvent pending)
+            {
+                if (!_machineMode)
+                {
+                    if (pending.PageFrom is not null || pending.PageTo is not null)
+                        Console.WriteLine($"[{pending.Key} {pending.PageFrom}-{pending.PageTo}]");
+                    else
+                        Console.WriteLine($"[{pending.Key}]");
+                }
+            }
+        }
+    }
 
     private bool Confirm(string prompt)
     {
@@ -579,11 +602,12 @@ internal sealed class CliApp
             Aukenid.CLI
 
             Usage:
-              dotnet run --project cli/Aukenid.CLI.csproj -- --gguf <path.gguf> [--template <name>]
+              dotnet run --project cli/Aukenid.CLI.csproj -- --gguf <path.gguf> [--template <name>] [--machine]
 
             Options:
               --gguf <path>          Required path to local .gguf model file
               --template <name>      Optional chat template name (passed to LlamaSharpChatEngine.UseTemplate)
+              --machine              Machine mode: suppress UI chrome, status on stderr, emits __TURN_END__ after each reply
               -h | --help            Show help
 
             See:
@@ -670,7 +694,7 @@ internal static class ConsoleStyling
     }
 }
 
-internal readonly record struct CliOptions(string? GgufPath, string? Template, bool ShowHelp);
+internal readonly record struct CliOptions(string? GgufPath, string? Template, bool ShowHelp, bool Machine);
 
 internal readonly record struct CommandLine(string Command, string Rest)
 {
@@ -720,4 +744,3 @@ internal sealed class CtrlCCancellation : IDisposable
         Console.CancelKeyPress -= OnCancelKeyPress;
     }
 }
-

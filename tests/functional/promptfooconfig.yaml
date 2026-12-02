@@ -1,7 +1,7 @@
 description: "Automated Multi-Turn CLI Evaluation Suite (12 Scenarios)"
 
 targets:
-  - id: exec:python my_cli.py --batch
+  - id: exec:python test-cli.py
     label: "My-CLI-App"
     config:
       transformVars: |
