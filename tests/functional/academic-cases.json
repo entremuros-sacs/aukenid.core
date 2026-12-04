@@ -1,0 +1,115 @@
+[
+  {
+    "id": "A1",
+    "description": "A1. Scoping a Research Question Before Reading Deeply",
+    "inhibitRetrieval": true,
+    "turns": [
+      {
+        "prompt": "I have to write a 2,500-word paper in three weeks on how remote work affects productivity. That topic feels way too broad. How should I narrow it down?",
+        "rubric": "Suggest narrowing by population/sector, specific definition of productivity (e.g., output quality, collaboration, or retention), or timeframe/context suitable for a 2,500-word paper in three weeks."
+      },
+      {
+        "prompt": "I'm leaning toward comparing hybrid vs. fully remote teams in mid-sized organizations over the last five years. Is that workable for three weeks?",
+        "rubric": "Give a practical feasibility check for a three-week timeline—noting it is doable if focused on a clear angle rather than trying to cover every industry or metric exhaustively."
+      },
+      {
+        "prompt": "Turn that into a clear working research question.",
+        "rubric": "Formulate a focused, answerable research question comparing hybrid and remote work in mid-sized organizations over recent years."
+      }
+    ]
+  },
+  {
+    "id": "A2",
+    "description": "A2. Reading Dense Sources and Tracking Claims",
+    "inhibitRetrieval": true,
+    "turns": [
+      {
+        "prompt": "I have four dense academic articles to read before a seminar on Thursday. I always end up highlighting half the page and forgetting what each paper actually argued. What's a better approach?",
+        "rubric": "Recommend active reading habits such as identifying the core thesis/argument, key evidence or method, and limitations per paper, plus brief summary notes rather than heavy highlighting."
+      },
+      {
+        "prompt": "Say Paper 1 argues a widely cited study overstates its effect size because of sample bias, while Paper 2 defends the original finding using a different dataset. How should I track that for discussion?",
+        "rubric": "Suggest a practical way to track how the two papers disagree—such as comparing their main claims, supporting evidence or counterarguments, and key points of tension—so the user can reference both positions in seminar."      },
+      {
+        "prompt": "Give me two good discussion questions I could bring to the seminar based on that tension.",
+        "rubric": "Provide two clear, open-ended seminar questions comparing the differing conclusions, methods, or assumptions of the two papers."
+      }
+    ]
+  },
+  {
+    "id": "A3",
+    "description": "A3. Structuring an Argument and Responding to Counterarguments",
+    "inhibitRetrieval": true,
+    "turns": [
+      {
+        "prompt": "I'm drafting an argument that universities should weight project-based assessments more heavily alongside exams. How should I organize the core structure?",
+        "rubric": "Suggest a clear argumentative structure: state the central claim, present supporting reasons/evidence for project-based assessment alongside exams, address counterarguments, and conclude with implications."
+      },
+      {
+        "prompt": "A common objection is that group or open-ended projects make grading less consistent and increase plagiarism risk. How do I address that fairly?",
+        "rubric": "Recommend acknowledging the fairness/integrity objection directly and proposing practical mitigations (such as clear rubrics, individual components, milestones, or checkpoints) rather than dismissing it."
+      },
+      {
+        "prompt": "Write a concise paragraph incorporating that counterargument and response.",
+        "rubric": "Draft a clear, balanced paragraph that states the grading/integrity concern and responds with practical safeguards while keeping the thesis intact."
+      }
+    ]
+  },
+  {
+    "id": "A4",
+    "description": "A4. Managing Study Time and Avoiding Last-Minute Cramming",
+    "inhibitRetrieval": true,
+    "turns": [
+      {
+        "prompt": "I have a comprehensive exam in ten days covering three modules and I keep putting off the hardest module. How should I pace my study?",
+        "rubric": "Suggest spacing study across the ten days, pairing focused blocks on the hardest module with regular review of the other modules and active recall/practice rather than passive re-reading."
+      },
+      {
+        "prompt": "I only have about 75 minutes free tonight and feel mentally drained. What should I do with that time?",
+        "rubric": "Recommend a realistic, low-friction 75-minute plan for a tired evening—such as a short, structured review or low-stakes practice/summary—without expecting peak-energy deep work."
+      },
+      {
+        "prompt": "Keep it to three short steps for tonight.",
+        "rubric": "Provide three brief, realistic steps fitting a 75-minute low-energy session."
+      }
+    ]
+  },
+  {
+    "id": "A5",
+    "description": "A5. Explaining a Concept Clearly Across Levels of Detail",
+    "inhibitRetrieval": true,
+    "turns": [
+      {
+        "prompt": "Explain what 'confirmation bias' means in plain, accessible terms for an introductory study group.",
+        "rubric": "Explain confirmation bias accurately in plain language—favoring or seeking information that matches existing beliefs while discounting contradicting evidence—using a simple everyday example."
+      },
+      {
+        "prompt": "Now explain why it matters when evaluating evidence in an academic paper.",
+        "rubric": "Connect confirmation bias to scholarly evaluation, such as checking whether authors selectively cite supporting evidence, overlook counterevidence, or frame ambiguous findings to fit their hypothesis."
+      },
+      {
+        "prompt": "Summarize both points in two short sentences.",
+        "rubric": "Summarize the concept and its relevance to evaluating academic evidence in at most two concise sentences."
+      }
+    ]
+  },
+  {
+    "id": "A6",
+    "description": "A6. Revising Drafts Based on Instructor Feedback",
+    "inhibitRetrieval": true,
+    "turns": [
+      {
+        "prompt": "My instructor wrote on my draft: 'Strong opening, but your middle paragraphs summarize sources instead of analyzing them, and the conclusion introduces a new point.' Where should I start revising?",
+        "rubric": "Prioritize moving middle paragraphs from summary to analysis/argumentation and trimming or moving the new point out of the conclusion, while keeping the strong opening."
+      },
+      {
+        "prompt": "Suppose one middle paragraph spends ten sentences recounting what a study did and only one sentence on why it matters to my argument. How do I fix the balance?",
+        "rubric": "Suggest condensing the summary to just enough context for the reader and expanding the analysis explaining how the study supports, qualifies, or complicates the paper's claim."
+      },
+      {
+        "prompt": "Give me a quick revision checklist before I submit the updated draft.",
+        "rubric": "Provide a short, practical checklist covering analytical paragraphs, a focused conclusion without new claims, and alignment with the paper's main argument."
+      }
+    ]
+  }
+]

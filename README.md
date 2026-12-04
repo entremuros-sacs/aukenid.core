@@ -11,7 +11,7 @@ Not for commercial or any other unauthorized usage.
 - `src/` — packable library (`dotnet pack`)
 - `cli/` — C# interactive console app (`Aukenid.CLI`) used to run the core
 - `tests/` — unit tests
-- `tests/functional/` — multi-turn functional test harness (`functional-test.js` and `test-cases.json`)
+- `tests/functional/` — multi-turn functional test harness (`functional-test.js` and its JSON case suites)
 
 ## Build and test
 
@@ -37,19 +37,25 @@ The app loads the model, prints a short help, then keeps the conversation until 
 The multi-turn functional suite lives in `tests/functional/` and drives `Aukenid.CLI` in `--machine` mode (low-noise stdout protocol + `__TURN_END__` delimiter).
 
 - `tests/functional/functional-test.js` — Node.js test runner. Starts a fresh `Aukenid.CLI` per case, sends prompts turn-by-turn, and fails fast on rubric failure.
-- `tests/functional/test-cases.json` — case definitions (multi-turn prompts + rubric text).
-- `tests/functional/promptfooconfig.yaml` — deprecated (kept for reference).
+- `tests/functional/common-cases.json` — common case suite.
+- `tests/functional/academic-cases.json` and `business-cases.json` — additional case suites.
 
-Rubric grading uses a separate local judge model through `llama.cpp` (`llama-server`). The server loads once for the suite; independent evaluations disable prompt caching so judge context does not carry between calls. The runner will attempt to install `llama.cpp` via Homebrew if `llama-server` is missing.
+The Node.js runner grades each turn through Groq. It reads `GROQ_API_KEY` from `../aukenid.ai/SECRETS.txt`. When started without `--cases`, it displays a menu of the `*-cases.json` files in `tests/functional`.
 
 ```bash
 # Build the CLI
 dotnet build cli/Aukenid.CLI.csproj -c Release
 
-# Run the functional suite (requires Node.js 18+ and llama.cpp)
+# Run and choose a suite from the menu (requires Node.js 18+ and a Groq API key)
 cd tests/functional
 node ./functional-test.js
+
+# Select a suite directly
+node ./functional-test.js --cases academic-cases.json
+node ./functional-test.js --cases business-cases.json
 ```
+
+`--cases <path>` selects the JSON file to run. Relative paths are resolved from `tests/functional`; absolute paths are also accepted. Without this option, the runner prompts you to select from the available `*-cases.json` files. An invalid selection or unavailable case file prints usage and exits.
 
 ## Optional GPU backends
 

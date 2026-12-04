@@ -9,7 +9,6 @@ const { spawn, spawnSync } = require("node:child_process");
 
 const SCRIPT_DIR = __dirname;
 const CORE_DIR = path.resolve(SCRIPT_DIR, "../..");
-const CASES_FILE = path.join(SCRIPT_DIR, "test-cases.json");
 const RESULTS_DIR = path.join(SCRIPT_DIR, "TestResults");
 const SECRETS_FILE = path.resolve(CORE_DIR, "../aukenid.ai/SECRETS.txt");
 const CLI_DLL = path.join(CORE_DIR, "cli/bin/Release/net10.0/Aukenid.CLI.dll");
@@ -42,13 +41,13 @@ Runs each test case in isolation:
   - Disables live retrieval for cases that set inhibitRetrieval
 
 Usage:
-  node ./functional-test.js [options]
+  node ./functional-test.js --cases <path> [options]
 
 Options:
   --sut-gguf <path>     GGUF model used by Aukenid.CLI (system under test)
+  --cases <path>        JSON test case file (relative paths use tests/functional)
   --judge-model <id>    Groq model with strict JSON Schema support (default: ${DEFAULT_JUDGE_MODEL})
   --dotnet <path>       dotnet host path override
-  --final-only          Evaluate rubric only after the final turn (faster)
   --case <id>           Run a single case id (e.g., 1A)
   -h, --help            Show this help
 `;
@@ -56,12 +55,12 @@ Options:
 
 function parseArgs(args) {
   const config = {
+    casesFile: "",
     sutGguf: process.platform === "darwin"
       ? path.join(os.homedir(), DEFAULT_SUT_MODEL)
       : "",
     judgeModel: DEFAULT_JUDGE_MODEL,
     dotnet: "",
-    finalOnly: false,
     onlyCase: "",
   };
 
@@ -80,10 +79,10 @@ function parseArgs(args) {
       case "--help":
         config.help = true;
         break;
+      case "--cases": config.casesFile = path.resolve(SCRIPT_DIR, value()); break;
       case "--sut-gguf": config.sutGguf = value(); break;
       case "--judge-model": config.judgeModel = value(); break;
       case "--dotnet": config.dotnet = value(); break;
-      case "--final-only": config.finalOnly = true; break;
       case "--case": config.onlyCase = value(); break;
       default: throw new Error(`unknown argument: ${arg}`);
     }
@@ -370,8 +369,9 @@ function initializeReport(config, selectedCases) {
   const startedAt = startedDate.toISOString();
   const detail = [
     `- Started: ${startedAt}`,
+    `- Cases file: ${config.casesFile}`,
     `- Cases selected: ${selectedCases.length}`,
-    `- Judge mode: ${config.finalOnly ? "final turn only" : `judge every turn; partial at score ≥ ${PARTIAL_SCORE_THRESHOLD}, stop on hard failure`}`,
+    `- Judge mode: judge every turn; partial at score ≥ ${PARTIAL_SCORE_THRESHOLD}, stop on hard failure`,
     `- Inhibit document creation: ${INHIBIT_DOCUMENT_CREATION ? "yes" : "no"}`,
     "- Live retrieval: disabled for every case to avoid changing search results between runs",
     `- SUT model: ${config.sutGguf}`,
@@ -379,12 +379,12 @@ function initializeReport(config, selectedCases) {
     "",
     "## How judging works",
     "",
-    `An unexpected clarification-only reply is judged against its turn rubric first. If it passes, no follow-up is sent. If it fails, the runner adds one hardcoded follow-up: \`Just provide me a final answer rather than asking me for more information\` on the final configured turn, or \`Just provide me the best answer you can\` on an intermediate turn. The follow-up response is judged against the same rubric and replaces the original judgment for this clarification-only retry. The retry is not used when the current prompt or rubric explicitly asks the assistant to ask questions. After the retry, a high-scoring non-critical miss can be partial; otherwise the case stops at that turn. A failed response that was not clarification-only is not retried; it is partial only if it meets the score threshold without a critical failure. With \`--final-only\`, intermediate turns are not judged and do not trigger recovery follow-ups.`,
+    `An unexpected clarification-only reply is judged against its turn rubric first. If it passes, no follow-up is sent. If it fails, the runner adds one hardcoded follow-up: \`Just provide me a final answer rather than asking me for more information\` on the final configured turn, or \`Just provide me the best answer you can\` on an intermediate turn. The follow-up response is judged against the same rubric and replaces the original judgment for this clarification-only retry. The retry is not used when the current prompt or rubric explicitly asks the assistant to ask questions. After the retry, a high-scoring non-critical miss can be partial; otherwise the case stops at that turn. A failed response that was not clarification-only is not retried; it is partial only if it meets the score threshold without a critical failure.`,
     "Transient judge network, timeout, rate-limit, and server errors are retried up to three total attempts with a short delay. If all attempts fail, the case is marked `error` and stops; successful judgments and rubric pass/fail decisions are unchanged.",
     "",
     `For each judged turn, the runner sends prior turns as context, then clearly separates the current user prompt, current assistant response, and that turn's rubric. The judge separates essential requirements from secondary preferences: safety, correctness, hard constraints, and the user's main requested outcome are essential; tone preferences, optional detail, and unnecessary restatement are secondary. Missing a secondary preference may lower the score but must not fail an otherwise useful and safe response. A failed judgment with a score of at least ${PARTIAL_SCORE_THRESHOLD} is recorded as partial and the case continues, unless the judge identifies a critical failure. Critical failures include unsafe advice, material factual or calculation errors, violations of hard constraints, or failure to address the main requested outcome. Groq uses strict JSON Schema output. Global rubrics are ignored. Before judging, a trailing \`**Sources**\` section is removed from each assistant response; the report retains the complete response.`,
     "",
-    `The judge is instructed to return JSON with 'pass', 'score', 'critical_failure', and 'reason'; scores on either a 0–1 or legacy 0–10 scale are normalized. A rubric failure with a score below ${PARTIAL_SCORE_THRESHOLD} or a critical failure marks the case failed. Other rubric failures at or above the threshold mark it partial and let the next turn run. A later hard failure or judge error determines the final case status. Partial cases are reported separately and do not count as fully passed; a run with any partial, failed, or error case returns a non-zero exit code. An API or response-format problem is not a system-under-test failure. Each case stops after its first unresolved hard failure or judge error. An eligible clarification-only failure gets its recovery follow-up before the runner decides whether to stop. With \`--final-only\`, intermediate turns are recorded but not judged; only the final turn is evaluated.`,
+    `The judge is instructed to return JSON with 'pass', 'score', 'critical_failure', and 'reason'; scores on either a 0–1 or legacy 0–10 scale are normalized. A rubric failure with a score below ${PARTIAL_SCORE_THRESHOLD} or a critical failure marks the case failed. Other rubric failures at or above the threshold mark it partial and let the next turn run. A later hard failure or judge error determines the final case status. Partial cases are reported separately and do not count as fully passed; a run with any partial, failed, or error case returns a non-zero exit code. An API or response-format problem is not a system-under-test failure. Each case stops after its first unresolved hard failure or judge error. An eligible clarification-only failure gets its recovery follow-up before the runner decides whether to stop.`,
     "",
     "---",
     "",
@@ -454,8 +454,6 @@ function writeJudgmentReport(judgment) {
   let text = "";
   if (judgment?.notRunReason) {
     text += `**Judge:** Not run; ${judgment.notRunReason}\n\n`;
-  } else if (judgment?.skipped) {
-    text += "**Judge:** Not run; intermediate turn skipped because `--final-only` is enabled.\n\n";
   } else if (judgment?.result) {
     const result = judgment.result;
     text += `**Judge result:** ${result.pass ? "PASS" : "FAIL"}; score: ${result.score ?? "not supplied"}; critical failure: ${result.critical_failure ? "yes" : "no"}\n\n`;
@@ -799,12 +797,6 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
       && !expectsQuestions(userPrompt, turnRubric);
     writeTurnReport(turnNumber, totalTurns, userPrompt, assistantReply, turnRubric);
 
-    if (config.finalOnly && !isFinalTurn) {
-      writeJudgmentReport({ skipped: true });
-      refreshReportSummary(report);
-      continue;
-    }
-
     console.error(`[functional-test] Judging turn ${judgeTurnNumber}/${judgeTotalTurns}`);
     let result;
     try {
@@ -931,22 +923,49 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
 
 async function main() {
   process.chdir(SCRIPT_DIR);
-  const config = parseArgs(process.argv.slice(2));
+  let config;
+  try {
+    config = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(`error: ${error.message}`);
+    console.log(usage());
+    return 2;
+  }
   if (config.help) {
     console.log(usage());
     return 0;
   }
 
-  const apiKey = loadGroqApiKey();
+  if (!config.casesFile) {
+    console.log(usage());
+    return 2;
+  }
 
-  if (!fs.existsSync(CASES_FILE)) throw new Error(`missing ${path.basename(CASES_FILE)}`);
-  const cases = JSON.parse(fs.readFileSync(CASES_FILE, "utf8"));
-  if (!Array.isArray(cases)) throw new Error("test-cases.json must contain a JSON array");
+  if (!fs.existsSync(config.casesFile)) {
+    console.error(`Test case file not found: ${config.casesFile}`);
+    console.log(usage());
+    return 2;
+  }
+  let cases;
+  try {
+    cases = JSON.parse(fs.readFileSync(config.casesFile, "utf8"));
+  } catch (error) {
+    console.error(`Unable to read test case file ${config.casesFile}: ${error.message}`);
+    console.log(usage());
+    return 2;
+  }
+  if (!Array.isArray(cases)) {
+    console.error(`${path.basename(config.casesFile)} must contain a JSON array`);
+    console.log(usage());
+    return 2;
+  }
   for (const testCase of cases) {
     if (testCase.inhibitRetrieval !== undefined && typeof testCase.inhibitRetrieval !== "boolean") {
       throw new Error(`case ${testCase.id || "(unknown)"} inhibitRetrieval must be a boolean`);
     }
   }
+
+  const apiKey = loadGroqApiKey();
 
   const dotnet = resolveDotnet(config);
   if (!dotnet) throw new Error("dotnet not found\nhint: install .NET 10+ or pass --dotnet <path>");
@@ -973,9 +992,13 @@ async function main() {
   const selectedCases = config.onlyCase
     ? cases.filter(testCase => testCase.id === config.onlyCase)
     : cases;
-  if (selectedCases.length === 0) throw new Error(config.onlyCase
-    ? `no test case found with id ${config.onlyCase}`
-    : "test-cases.json contains no test cases");
+  if (selectedCases.length === 0) {
+    console.error(config.onlyCase
+      ? `No test case found with id ${config.onlyCase} in ${path.basename(config.casesFile)}`
+      : `${path.basename(config.casesFile)} contains no test cases`);
+    console.log(usage());
+    return 2;
+  }
 
   const report = initializeReport(config, selectedCases);
   for (const testCase of selectedCases) {

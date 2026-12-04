@@ -1,0 +1,116 @@
+[
+  {
+    "id": "B1",
+    "description": "B1. Adjusting Business Tone Across Audiences",
+    "inhibitRetrieval": true,
+    "turns": [
+      {
+        "prompt": "We're delaying a software release by one week due to a bug found during QA. Write a brief update for the engineering team.",
+        "rubric": "Write a direct, matter-of-fact internal note explaining the one-week delay due to a QA bug without blaming individuals or using excessive fluff."
+      },
+      {
+        "prompt": "Now rewrite that update for external customers who are waiting on the release.",
+        "rubric": "Adapt the message for customers in a polite, transparent tone that sets expectations for the one-week delay and focuses on quality/reliability without leaking internal jargon."
+      },
+      {
+        "prompt": "Make the customer version two sentences max.",
+        "rubric": "Keep the customer message to at most two sentences while preserving the one-week delay and quality reassurance."
+      }
+    ]
+  },
+  {
+    "id": "B2",
+    "description": "B2. Tracking Meeting Decisions and Action Items",
+    "inhibitRetrieval": true,
+    "turns": [
+      {
+        "prompt": "In today's ops sync, summarize our takeaways: Maya will send the vendor quote by Tuesday, I'm reviewing the contract terms by Wednesday, and we decided to hold off on hiring a contractor until Q1.",
+        "rubric": "Summarize the decision (holding off on contractor hiring until Q1) and the two action items with owners and deadlines (Maya: vendor quote by Tuesday; user: contract review by Wednesday)."
+      },
+      {
+        "prompt": "Maya already sent the quote today, and I'm moving my contract review to Thursday. Give me an updated summary of our decisions and action items.",
+        "rubric": "Update the status to show Maya's vendor quote as done/sent, move the user's contract review to Thursday, and keep the Q1 contractor hold decision intact."
+      },
+      {
+        "prompt": "What's still open for me and when?",
+        "rubric": "Clearly state that reviewing the contract terms is still open for the user, now due Thursday."
+      }
+    ]
+  },
+  {
+    "id": "B3",
+    "description": "B3. Simple Vendor Renewal Comparison and Recommendation",
+    "inhibitRetrieval": true,
+    "turns": [
+      {
+        "prompt": "Our current cloud backup vendor costs $120/month for 5 users. Another vendor offers 5 users for $95/month with a 1-year contract, or $110/month month-to-month. How much would each option save over a year?",
+        "rubric": "Calculate the annual savings accurately: $25/month ($300/year) for the 1-year contract option and $10/month ($120/year) for the month-to-month option compared to $120/month ($1,440/year)."
+      },
+      {
+        "prompt": "We might reduce our team to 3 users in four months. Which option makes more sense now?",
+        "rubric": "Recommend the month-to-month option (or sticking with flexible billing) over locking into a 1-year 5-user contract, explaining that flexibility avoids paying for unused seats later."
+      },
+      {
+        "prompt": "Write a two-sentence note to my partner explaining our choice.",
+        "rubric": "Write at most two concise sentences recommending the month-to-month option for flexibility ahead of possible team downsizing."
+      }
+    ]
+  },
+  {
+    "id": "B4",
+    "description": "B4. Handling an Unhappy Customer Without Overpromising",
+    "inhibitRetrieval": true,
+    "turns": [
+      {
+        "prompt": "A paying customer is upset because an invoice was charged twice this month. How should I respond first?",
+        "rubric": "Recommend acknowledging the mistake promptly, apologizing plainly, and checking/confirming the duplicate charge so it can be refunded or credited."
+      },
+      {
+        "prompt": "The customer asks if we can guarantee billing bugs will never happen again.",
+        "rubric": "Advise against making an absolute guarantee; instead explain practical safeguards (like billing checks/alerts) and commit to resolving the duplicate charge cleanly."
+      },
+      {
+        "prompt": "Draft a short reply covering both the refund/fix and a realistic commitment.",
+        "rubric": "Write a concise, empathetic reply that addresses the duplicate charge/refund without promising zero future errors forever."
+      }
+    ]
+  },
+  {
+    "id": "B5",
+    "description": "B5. Triaging an Urgent Operational Issue",
+    "inhibitRetrieval": true,
+    "turns": [
+      {
+        "prompt": "A checkout error is affecting about 15% of orders right now, while our scheduled billing cleanup is set for tonight. What should we do first?",
+        "rubric": "Recommend addressing the live 15% checkout error first as the immediate revenue/customer impact, while deferring or holding the non-urgent billing cleanup until it is resolved."
+      },
+      {
+        "prompt": "We found a workaround that stops the error for new orders, though a few stuck orders still need manual cleanup. What next?",
+        "rubric": "Suggest practical next steps once the workaround is in place—such as handling the stuck orders, investigating the root cause, or keeping the billing cleanup on hold until stable."
+      },
+      {
+        "prompt": "Give me a two-line status update for the team.",
+        "rubric": "Provide a brief status update covering the current situation with the checkout issue/stuck orders and what happens next."
+      }
+    ]
+  },
+  {
+    "id": "B6",
+    "description": "B6. Clarifying Priorities With a Colleague",
+    "inhibitRetrieval": true,
+    "turns": [
+      {
+        "prompt": "A teammate asks if I can review a 20-page proposal today, even though I already committed to finishing a client deck by 4 PM. How should I reply?",
+        "rubric": "Advise prioritizing the 4 PM client deck commitment over a 20-page proposal today, and suggest deferring or scoping down the proposal review."
+      },
+      {
+        "prompt": "They say the proposal isn't urgent until next week, just hoped for early eyes. How does that change things?",
+        "rubric": "Note that because the proposal isn't urgent until next week, it can wait until after the 4 PM client deck while setting a reasonable time to look at it."
+      },
+      {
+        "prompt": "Draft a brief, friendly reply confirming that plan.",
+        "rubric": "Write a short, polite reply prioritizing the 4 PM client deck and giving a realistic timeframe for reviewing the proposal."
+      }
+    ]
+  }
+]
