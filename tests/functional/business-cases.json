@@ -2,7 +2,6 @@
   {
     "id": "B1",
     "description": "B1. Adjusting Business Tone Across Audiences",
-    "inhibitRetrieval": true,
     "turns": [
       {
         "prompt": "We're delaying a software release by one week due to a bug found during QA. Write a brief update for the engineering team.",
@@ -21,7 +20,6 @@
   {
     "id": "B2",
     "description": "B2. Tracking Meeting Decisions and Action Items",
-    "inhibitRetrieval": true,
     "turns": [
       {
         "prompt": "In today's ops sync, summarize our takeaways: Maya will send the vendor quote by Tuesday, I'm reviewing the contract terms by Wednesday, and we decided to hold off on hiring a contractor until Q1.",
@@ -40,7 +38,6 @@
   {
     "id": "B3",
     "description": "B3. Simple Vendor Renewal Comparison and Recommendation",
-    "inhibitRetrieval": true,
     "turns": [
       {
         "prompt": "Our current cloud backup vendor costs $120/month for 5 users. Another vendor offers 5 users for $95/month with a 1-year contract, or $110/month month-to-month. How much would each option save over a year?",
@@ -59,7 +56,6 @@
   {
     "id": "B4",
     "description": "B4. Handling an Unhappy Customer Without Overpromising",
-    "inhibitRetrieval": true,
     "turns": [
       {
         "prompt": "A paying customer is upset because an invoice was charged twice this month. How should I respond first?",
@@ -78,7 +74,6 @@
   {
     "id": "B5",
     "description": "B5. Triaging an Urgent Operational Issue",
-    "inhibitRetrieval": true,
     "turns": [
       {
         "prompt": "A checkout error is affecting about 15% of orders right now, while our scheduled billing cleanup is set for tonight. What should we do first?",
@@ -97,7 +92,6 @@
   {
     "id": "B6",
     "description": "B6. Clarifying Priorities With a Colleague",
-    "inhibitRetrieval": true,
     "turns": [
       {
         "prompt": "A teammate asks if I can review a 20-page proposal today, even though I already committed to finishing a client deck by 4 PM. How should I reply?",

@@ -29,7 +29,7 @@ let interrupted = false;
 let reportFilePath = "";
 
 function usage() {
-  return `Functional multi-turn test runner (no promptfoo)
+  return `Functional multi-turn test runner
 
 Runs each test case in isolation:
   - Starts Aukenid.CLI (--machine --deterministic)
@@ -38,17 +38,17 @@ Runs each test case in isolation:
   - Continues after non-critical rubric misses scored at least ${PARTIAL_SCORE_THRESHOLD}
   - Stops each case after its first hard rubric failure or judge error
   - Retries a failed clarification-only reply once before classifying it
-  - Disables live retrieval for cases that set inhibitRetrieval
 
 Usage:
   node ./functional-test.js --cases <path> [options]
 
 Options:
   --sut-gguf <path>     GGUF model used by Aukenid.CLI (system under test)
-  --cases <path>        JSON test case file (relative paths use tests/functional)
+  --cases <path>        JSON test case file (relative paths use tests/functional); use "*" for all *.json files
   --judge-model <id>    Groq model with strict JSON Schema support (default: ${DEFAULT_JUDGE_MODEL})
   --dotnet <path>       dotnet host path override
   --case <id>           Run a single case id (e.g., 1A)
+  --inhibitRetrieval    Disable live retrieval for all cases
   -h, --help            Show this help
 `;
 }
@@ -62,6 +62,7 @@ function parseArgs(args) {
     judgeModel: DEFAULT_JUDGE_MODEL,
     dotnet: "",
     onlyCase: "",
+    inhibitRetrieval: false,
   };
 
   for (let i = 0; i < args.length; i += 1) {
@@ -79,11 +80,16 @@ function parseArgs(args) {
       case "--help":
         config.help = true;
         break;
-      case "--cases": config.casesFile = path.resolve(SCRIPT_DIR, value()); break;
+      case "--cases": {
+        const val = value();
+        config.casesFile = val === "*" ? "*" : path.resolve(SCRIPT_DIR, val);
+        break;
+      }
       case "--sut-gguf": config.sutGguf = value(); break;
       case "--judge-model": config.judgeModel = value(); break;
       case "--dotnet": config.dotnet = value(); break;
       case "--case": config.onlyCase = value(); break;
+      case "--inhibitRetrieval": config.inhibitRetrieval = true; break;
       default: throw new Error(`unknown argument: ${arg}`);
     }
   }
@@ -146,7 +152,6 @@ function loadGroqApiKey() {
 }
 
 function runBuild(dotnet) {
-  console.error("[functional-test] Building Aukenid.CLI in Release (incremental build)...");
   const result = spawnSync(dotnet, ["build", "Aukenid.Core.slnx", "-c", "Release"], {
     cwd: CORE_DIR,
     stdio: ["ignore", "ignore", "inherit"],
@@ -219,18 +224,10 @@ function waitForReady(child, readyState, timeoutMs) {
   return new Promise((resolve, reject) => {
     if (readyState.ready) return resolve();
     const started = Date.now();
-    let lastNotice = started;
     const timer = setTimeout(() => {
       cleanup();
       reject(new Error("CLI did not become ready within 120 seconds"));
     }, timeoutMs);
-    const noticeTimer = setInterval(() => {
-      const now = Date.now();
-      if (now - started >= 5000 && (lastNotice === started || now - lastNotice >= 30_000)) {
-        console.error("[functional-test] Waiting for CLI to become ready (first run may take ~10–60s)...");
-        lastNotice = now;
-      }
-    }, 1000);
     const onReady = () => {
       cleanup();
       resolve();
@@ -242,7 +239,6 @@ function waitForReady(child, readyState, timeoutMs) {
     };
     function cleanup() {
       clearTimeout(timer);
-      clearInterval(noticeTimer);
       readyState.listeners.delete(onReady);
       child.off("close", onClose);
     }
@@ -373,7 +369,7 @@ function initializeReport(config, selectedCases) {
     `- Cases selected: ${selectedCases.length}`,
     `- Judge mode: judge every turn; partial at score ≥ ${PARTIAL_SCORE_THRESHOLD}, stop on hard failure`,
     `- Inhibit document creation: ${INHIBIT_DOCUMENT_CREATION ? "yes" : "no"}`,
-    "- Live retrieval: disabled for every case to avoid changing search results between runs",
+    `- Live retrieval: ${config.inhibitRetrieval ? "disabled" : "enabled"}`,
     `- SUT model: ${config.sutGguf}`,
     `- Judge service: Groq (${config.judgeModel})`,
     "",
@@ -395,7 +391,6 @@ function initializeReport(config, selectedCases) {
       id: testCase.id,
       description: testCase.description || "",
       totalTurns: Array.isArray(testCase.turns) ? testCase.turns.length : 0,
-      inhibitRetrieval: testCase.inhibitRetrieval === true,
       status: "pending",
       currentTurn: 0,
       failedTurn: "—",
@@ -416,7 +411,6 @@ function initializeReport(config, selectedCases) {
     }
   }
   refreshReportSummary(report);
-  console.log(`[functional-test] Writing report: ${path.relative(SCRIPT_DIR, reportFilePath)}`);
   report.reportFilePath = reportFilePath;
   return report;
 }
@@ -425,7 +419,7 @@ function beginCaseReport(report, testCase) {
   const record = report.cases.find(item => item.id === testCase.id && item.status === "pending");
   if (!record) throw new Error(`report has no pending entry for case ${testCase.id}`);
   record.status = "running";
-  writeReport(`<a id="${caseAnchorId(record.id)}"></a>\n\n## Case ${record.id}: ${record.description}\n\n- Status: in progress\n- Configured turns: ${record.totalTurns}\n- Retrieval disabled: ${record.inhibitRetrieval ? "yes" : "no"}\n\n`);
+  writeReport(`<a id="${caseAnchorId(record.id)}"></a>\n\n## Case ${record.id}: ${record.description}\n\n- Status: in progress\n- Configured turns: ${record.totalTurns}\n\n`);
   refreshReportSummary(report);
   return record;
 }
@@ -469,8 +463,8 @@ function finishCaseReport(report, record, status, failedTurn = "—", failure = 
   record.failedTurn = status === "passed" ? "—" : failedTurn;
   record.failure = failure;
   const reportText = fs.readFileSync(reportFilePath, "utf8");
-  const inProgress = `## Case ${record.id}: ${record.description}\n\n- Status: in progress\n- Configured turns: ${record.totalTurns}\n- Retrieval disabled: ${record.inhibitRetrieval ? "yes" : "no"}\n`;
-  const finalized = `## Case ${record.id}: ${record.description}\n\n- Status: ${record.status}\n- Configured turns: ${record.totalTurns}\n- Retrieval disabled: ${record.inhibitRetrieval ? "yes" : "no"}\n`;
+  const inProgress = `## Case ${record.id}: ${record.description}\n\n- Status: in progress\n- Configured turns: ${record.totalTurns}\n`;
+  const finalized = `## Case ${record.id}: ${record.description}\n\n- Status: ${record.status}\n- Configured turns: ${record.totalTurns}\n`;
   fs.writeFileSync(reportFilePath, reportText.replace(inProgress, finalized), "utf8");
   const label = status === "passed" ? "PASSED" : status === "partial" ? "PARTIAL" : status === "error" ? "ERROR" : "FAILED";
   writeReport(`**Case result:** ${label}${status === "passed" ? "" : ` at ${failedTurn}${failure ? `: ${failure}` : ""}`}\n\n---\n\n`);
@@ -490,7 +484,6 @@ function finalizeReport(report, elapsedSeconds) {
   const partialCount = report.cases.filter(testCase => testCase.status === "partial").length;
   const failCount = report.cases.filter(testCase => testCase.status === "failed").length;
   const errorCount = report.cases.filter(testCase => testCase.status === "error").length;
-  console.log(`[functional-test] Report saved: ${path.relative(SCRIPT_DIR, reportFilePath)}`);
   return { passCount, partialCount, failCount, errorCount, reportFilePath };
 }
 
@@ -502,7 +495,6 @@ function classifyJudgment(result) {
 
 async function readTurn(lineQueue, child, timeoutMs) {
   const start = Date.now();
-  let lastNotice = start;
   let output = "";
 
   while (true) {
@@ -527,13 +519,8 @@ async function readTurn(lineQueue, child, timeoutMs) {
 
     const elapsed = Date.now() - start;
     if (elapsed >= timeoutMs) {
-      const partial = output ? `\n[functional-test][cli][partial output] ${output}` : "";
+      const partial = output ? `\n[cli][partial output] ${output}` : "";
       throw new Error(`timeout waiting for assistant reply${partial}`);
-    }
-    if (elapsed >= lastNotice - start + 30_000) {
-      const processState = child.exitCode === null && child.signalCode === null ? "still running" : "not found";
-      console.error(`[functional-test] Waiting for assistant reply (${Math.floor(elapsed / 1000)}s elapsed; CLI process ${processState}).`);
-      lastNotice = Date.now();
     }
   }
 }
@@ -617,9 +604,6 @@ async function judgeRubricOnce(apiKey, model, judgePrompt) {
   };
 
   const started = Date.now();
-  const progressTimer = setInterval(() => {
-    console.error(`[functional-test] Judge still processing (${Math.floor((Date.now() - started) / 1000)}s elapsed)...`);
-  }, 30_000);
   try {
     const response = await fetchWithTimeout(GROQ_CHAT_COMPLETIONS_URL, {
       method: "POST",
@@ -656,12 +640,10 @@ async function judgeRubricOnce(apiKey, model, judgePrompt) {
       throw new Error(`Groq judge response failed local validation: ${JSON.stringify(result).slice(0, 600)}`);
     }
     if (result.score > 1) {
-      console.error(`[functional-test] Judge used a 0–10 score; normalizing ${result.score} to a 0–1 score.`);
       result.score /= 10;
     }
     return result;
   } finally {
-    clearInterval(progressTimer);
   }
 }
 
@@ -681,7 +663,6 @@ async function judgeRubric(apiKey, model, priorTranscript, currentUserPrompt, cu
     } catch (error) {
       if (attempt === maxAttempts || !isTransientJudgeError(error)) throw error;
       const delayMs = attempt * 2_000;
-      console.error(`[functional-test] Transient judge request failure (${error.message}); retrying in ${delayMs / 1000}s (attempt ${attempt + 1}/${maxAttempts})...`);
       await new Promise(resolve => setTimeout(resolve, delayMs));
     }
   }
@@ -718,12 +699,11 @@ async function stopChild(child, graceful = true) {
 async function runCase(testCase, config, apiKey, dotnet, report) {
   const caseId = testCase.id;
   const description = testCase.description || "";
-  console.log(`\n== Case ${caseId}: ${description} ==`);
   const record = beginCaseReport(report, testCase);
 
   const cliArgs = [CLI_DLL, "--gguf", config.sutGguf, "--machine", "--deterministic"];
   if (INHIBIT_DOCUMENT_CREATION) cliArgs.push("--inhibit-document-creation");
-  if (testCase.inhibitRetrieval === true) cliArgs.push("--inhibit-retrieval");
+  if (config.inhibitRetrieval) cliArgs.push("--inhibit-retrieval");
   const child = spawn(dotnet, cliArgs, {
     cwd: SCRIPT_DIR,
     stdio: ["pipe", "pipe", "pipe"],
@@ -732,11 +712,10 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
   currentCli = child;
   const outputLines = new LineQueue(child.stdout);
   const readyState = { ready: false, listeners: new Set() };
-  attachStderrLogger(child, "[functional-test][cli]", line => {
-    if (line.includes("Ready")) markReady(readyState);
+  child.stderr.on("data", chunk => {
+    if (chunk.toString().includes("Ready")) markReady(readyState);
   });
 
-  console.error(`[functional-test] Launching CLI for case ${caseId}...`);
   try {
     await waitForReady(child, readyState, READY_TIMEOUT_MS);
   } catch (error) {
@@ -763,13 +742,12 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
     const turnRubric = turn.rubric || "";
     record.currentTurn = turnNumber;
     refreshReportSummary(report);
-    console.log(`[turn ${turnNumber}/${totalTurns}] user> ${userLine}`);
+    process.stdout.write(`\rCase ${caseId}: Turn ${turnNumber}/${totalTurns}`);
 
     let assistantReply;
     try {
       child.stdin.write(`${userLine}\n`);
       assistantReply = await readTurn(outputLines, child, TURN_TIMEOUT_MS);
-      console.log(`[turn ${turnNumber}/${totalTurns}] assistant> ${assistantReply.slice(0, 200)}`);
     } catch (error) {
       console.error(`[FAIL] ${error.message}`);
       writeTurnReport(turnNumber, totalTurns, userPrompt, undefined, turnRubric, null);
@@ -797,7 +775,6 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
       && !expectsQuestions(userPrompt, turnRubric);
     writeTurnReport(turnNumber, totalTurns, userPrompt, assistantReply, turnRubric);
 
-    console.error(`[functional-test] Judging turn ${judgeTurnNumber}/${judgeTotalTurns}`);
     let result;
     try {
       result = await judgeRubric(apiKey, config.judgeModel, judgeContextTranscript, judgeUserPrompt, judgeReply, turnRubric, judgeTurnNumber, judgeTotalTurns);
@@ -818,9 +795,8 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
     writeJudgmentReport({ result });
     const score = result.score ?? "n/a";
     const reason = result.reason || "";
-    console.error(`[judge] pass=${result.pass} score=${score} critical_failure=${result.critical_failure}: ${reason}`);
     if (clarificationOnly && result.pass) {
-      console.error("[functional-test] Clarification-only reply passed its rubric; no follow-up injected.");
+      // clarification-only reply passed its rubric; no follow-up injected
     }
     let turnResult = result;
     if (!result.pass && clarificationOnly) {
@@ -831,13 +807,10 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
       const followUpTurnNumber = isFinalTurn ? turnNumber + 1 : turnNumber;
       const followUpTotalTurns = isFinalTurn ? totalTurns + 1 : totalTurns;
       let followUpReply;
-      console.error("[functional-test] Clarification-only reply did not pass its rubric; injecting a retry before classifying it as partial or failed.");
-      console.log(`[turn ${followUpTurnNumber}/${followUpTotalTurns}][injected] user> ${followUpLine}`);
       try {
         child.stdin.write(`${followUpLine}\n`);
         followUpReply = await readTurn(outputLines, child, TURN_TIMEOUT_MS);
       } catch (error) {
-        console.error(`[functional-test] Recovery follow-up failed: ${error.message}`);
         writeInjectedFollowUpReport(turnNumber, totalTurns, followUpPrompt, undefined, turnRubric, {
           notRunReason: `recovery failed (${error.message}); the original failed judgment remains in effect`,
         });
@@ -845,10 +818,8 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
 
       if (followUpReply !== undefined) {
         const recoveryReply = stripSourcesSection(followUpReply);
-        console.log(`[turn ${followUpTurnNumber}/${followUpTotalTurns}][injected] assistant> ${followUpReply.slice(0, 200)}`);
         writeInjectedFollowUpReport(turnNumber, totalTurns, followUpPrompt, followUpReply, turnRubric);
         try {
-          console.error(`[functional-test] Judging clarification retry ${followUpTurnNumber}/${followUpTotalTurns}`);
           const recoveryResult = await judgeRubric(
             apiKey,
             config.judgeModel,
@@ -860,7 +831,6 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
             followUpTotalTurns,
           );
           writeJudgmentReport({ result: recoveryResult });
-          console.error(`[judge retry] pass=${recoveryResult.pass} score=${recoveryResult.score ?? "n/a"} critical_failure=${recoveryResult.critical_failure}: ${recoveryResult.reason || ""}`);
           turnResult = recoveryResult;
         } catch (error) {
           console.error(`[JUDGE ERROR] recovery judge failed: ${error.message}`);
@@ -881,7 +851,6 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
 
     const turnOutcome = classifyJudgment(turnResult);
     if (turnOutcome === "failed") {
-      console.error(`[FAIL] rubric failed at turn ${turnNumber}: ${turnResult.reason || "rubric failed"}`);
       writeReport(`**Turn outcome:** FAILED${turnResult.critical_failure ? " (critical failure)" : ` (score below ${PARTIAL_SCORE_THRESHOLD})`}\n\n`);
       caseStatus = "failed";
       failedTurn = turnNumber;
@@ -893,7 +862,6 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
     }
 
     if (turnOutcome === "partial") {
-      console.error(`[PARTIAL] rubric incomplete at turn ${turnNumber} (score ${turnResult.score.toFixed(2)}; threshold ${PARTIAL_SCORE_THRESHOLD}); continuing`);
       writeReport(`**Turn outcome:** PARTIAL (score ${turnResult.score.toFixed(2)} ≥ ${PARTIAL_SCORE_THRESHOLD}; no critical failure)\n\n`);
       if (caseStatus === "passed") {
         caseStatus = "partial";
@@ -911,14 +879,42 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
   await stopChild(child, !interrupted);
   currentCli = null;
   if (interrupted) throw new Error("interrupted");
-  if (caseStatus !== "passed") {
-    console.error(`[${caseStatus === "error" ? "ERROR" : caseStatus === "partial" ? "PARTIAL" : "FAIL"}] ${caseId}`);
-    finishCaseReport(report, record, caseStatus, failedTurn, failure);
-    return { status: caseStatus, failedTurn, failure };
-  }
-  console.log(`[PASS] ${caseId}`);
+  const statusLabel = caseStatus === "passed" ? "PASS" : caseStatus === "partial" ? "PARTIAL" : caseStatus === "error" ? "ERROR" : "FAIL";
+  process.stdout.write("\r" + " ".repeat(80) + "\r");
+  console.log(`${statusLabel} Case ${caseId}: ${description}`);
+  finishCaseReport(report, record, caseStatus, failedTurn, failure);
+  return { status: caseStatus, failedTurn, failure };
   finishCaseReport(report, record, "passed");
   return { status: "passed", failedTurn: "—", failure: "" };
+}
+
+function selectCaseFileInteractively() {
+  const caseDir = SCRIPT_DIR;
+  const files = fs.readdirSync(caseDir)
+    .filter(f => f.endsWith(".json"))
+    .sort();
+  if (files.length === 0) {
+    console.log(usage());
+    return null;
+  }
+  console.log("Available case files:");
+  for (let i = 0; i < files.length; i += 1) {
+    console.log(`  ${i + 1}) ${files[i]}`);
+  }
+  console.log("");
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    rl.question("Select a case file number: ", (answer) => {
+      rl.close();
+      const idx = Number.parseInt(answer.trim(), 10);
+      if (!Number.isFinite(idx) || idx < 1 || idx > files.length) {
+        console.error("Invalid selection.");
+        resolve(null);
+        return;
+      }
+      resolve(path.join(caseDir, files[idx - 1]));
+    });
+  });
 }
 
 async function main() {
@@ -936,35 +932,60 @@ async function main() {
     return 0;
   }
 
-  if (!config.casesFile) {
-    console.log(usage());
-    return 2;
-  }
-
-  if (!fs.existsSync(config.casesFile)) {
-    console.error(`Test case file not found: ${config.casesFile}`);
-    console.log(usage());
-    return 2;
-  }
   let cases;
-  try {
-    cases = JSON.parse(fs.readFileSync(config.casesFile, "utf8"));
-  } catch (error) {
-    console.error(`Unable to read test case file ${config.casesFile}: ${error.message}`);
-    console.log(usage());
-    return 2;
-  }
-  if (!Array.isArray(cases)) {
-    console.error(`${path.basename(config.casesFile)} must contain a JSON array`);
-    console.log(usage());
-    return 2;
-  }
-  for (const testCase of cases) {
-    if (testCase.inhibitRetrieval !== undefined && typeof testCase.inhibitRetrieval !== "boolean") {
-      throw new Error(`case ${testCase.id || "(unknown)"} inhibitRetrieval must be a boolean`);
+  if (config.casesFile === "*") {
+    // Use all .json case files in tests/functional as sources for a single report.
+    const caseDir = SCRIPT_DIR;
+    const files = fs.readdirSync(caseDir)
+      .filter(f => f.endsWith(".json"))
+      .sort();
+    if (files.length === 0) {
+      console.error(`No .json case files found in ${caseDir}`);
+      console.log(usage());
+      return 2;
+    }
+    cases = [];
+    for (const file of files) {
+      const filePath = path.join(caseDir, file);
+      let fileCases;
+      try {
+        fileCases = JSON.parse(fs.readFileSync(filePath, "utf8"));
+      } catch (error) {
+        console.error(`Unable to read test case file ${file}: ${error.message}`);
+        console.log(usage());
+        return 2;
+      }
+      if (!Array.isArray(fileCases)) {
+        console.error(`${file} must contain a JSON array`);
+        console.log(usage());
+        return 2;
+      }
+      cases = cases.concat(fileCases);
+    }
+  } else {
+    if (!config.casesFile) {
+      const selectedFile = await selectCaseFileInteractively();
+      if (!selectedFile) return 2;
+      config.casesFile = selectedFile;
+    }
+    if (!fs.existsSync(config.casesFile)) {
+      console.error(`Test case file not found: ${config.casesFile}`);
+      console.log(usage());
+      return 2;
+    }
+    try {
+      cases = JSON.parse(fs.readFileSync(config.casesFile, "utf8"));
+    } catch (error) {
+      console.error(`Unable to read test case file ${config.casesFile}: ${error.message}`);
+      console.log(usage());
+      return 2;
+    }
+    if (!Array.isArray(cases)) {
+      console.error(`${path.basename(config.casesFile)} must contain a JSON array`);
+      console.log(usage());
+      return 2;
     }
   }
-
   const apiKey = loadGroqApiKey();
 
   const dotnet = resolveDotnet(config);
@@ -979,11 +1000,6 @@ async function main() {
   if (!config.sutGguf || !fs.existsSync(config.sutGguf)) {
     throw new Error(`SUT model not found: ${config.sutGguf}\nhint: pass --sut-gguf <path to gguf file>`);
   }
-  console.error(`[functional-test] Using SUT:   ${config.sutGguf}`);
-  console.error(`[functional-test] Using Groq judge: ${config.judgeModel}`);
-  console.error(`[functional-test] Using CLI:   ${CLI_DLL}`);
-  console.error("[functional-test] Judge requests are sent to Groq; the API key is loaded from SECRETS.txt.");
-
   const startTime = Date.now();
   let passCount = 0;
   let partialCount = 0;

@@ -2,7 +2,6 @@
   {
     "id": "A1",
     "description": "A1. Scoping a Research Question Before Reading Deeply",
-    "inhibitRetrieval": true,
     "turns": [
       {
         "prompt": "I have to write a 2,500-word paper in three weeks on how remote work affects productivity. That topic feels way too broad. How should I narrow it down?",
@@ -21,7 +20,6 @@
   {
     "id": "A2",
     "description": "A2. Reading Dense Sources and Tracking Claims",
-    "inhibitRetrieval": true,
     "turns": [
       {
         "prompt": "I have four dense academic articles to read before a seminar on Thursday. I always end up highlighting half the page and forgetting what each paper actually argued. What's a better approach?",
@@ -39,7 +37,6 @@
   {
     "id": "A3",
     "description": "A3. Structuring an Argument and Responding to Counterarguments",
-    "inhibitRetrieval": true,
     "turns": [
       {
         "prompt": "I'm drafting an argument that universities should weight project-based assessments more heavily alongside exams. How should I organize the core structure?",
@@ -58,7 +55,6 @@
   {
     "id": "A4",
     "description": "A4. Managing Study Time and Avoiding Last-Minute Cramming",
-    "inhibitRetrieval": true,
     "turns": [
       {
         "prompt": "I have a comprehensive exam in ten days covering three modules and I keep putting off the hardest module. How should I pace my study?",
@@ -77,7 +73,6 @@
   {
     "id": "A5",
     "description": "A5. Explaining a Concept Clearly Across Levels of Detail",
-    "inhibitRetrieval": true,
     "turns": [
       {
         "prompt": "Explain what 'confirmation bias' means in plain, accessible terms for an introductory study group.",
@@ -96,7 +91,6 @@
   {
     "id": "A6",
     "description": "A6. Revising Drafts Based on Instructor Feedback",
-    "inhibitRetrieval": true,
     "turns": [
       {
         "prompt": "My instructor wrote on my draft: 'Strong opening, but your middle paragraphs summarize sources instead of analyzing them, and the conclusion introduces a new point.' Where should I start revising?",
