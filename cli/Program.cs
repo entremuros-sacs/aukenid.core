@@ -57,12 +57,15 @@ internal sealed class Program
             Aukenid.CLI
 
             Usage:
-              dotnet run --project cli/Aukenid.CLI.csproj -- --gguf <path.gguf> [--template <name>] [--machine]
+              dotnet run --project cli/Aukenid.CLI.csproj -- --gguf <path.gguf> [--template <name>] [--machine] [--deterministic]
 
             Options:
               --gguf <path>          Required path to local .gguf model file
               --template <name>      Optional chat template name (passed to LlamaSharpChatEngine.UseTemplate)
               --machine              Machine mode: suppress UI chrome, status on stderr, emits __TURN_END__ after each reply
+              --deterministic        Use greedy model decoding and a fixed reference date for repeatable test runs
+              --inhibit-document-creation  Keep document requests in regular chat without creating documents
+              --inhibit-retrieval    Disable web, Wikipedia, and scholar retrieval for this CLI session
               -h | --help            Show help
 
             See:
@@ -75,6 +78,9 @@ internal sealed class Program
         string? gguf = null;
         string? template = null;
         bool machine = false;
+        bool inhibitDocumentCreation = false;
+        bool inhibitRetrieval = false;
+        bool deterministic = false;
         var showHelp = false;
 
         for (var index = 0; index < args.Length; index++)
@@ -101,6 +107,18 @@ internal sealed class Program
                     machine = true;
                     break;
 
+                case "--deterministic":
+                    deterministic = true;
+                    break;
+
+                case "--inhibit-document-creation":
+                    inhibitDocumentCreation = true;
+                    break;
+
+                case "--inhibit-retrieval":
+                    inhibitRetrieval = true;
+                    break;
+
                 default:
                     if (arg.StartsWith("-", StringComparison.Ordinal))
                     {
@@ -110,7 +128,7 @@ internal sealed class Program
             }
         }
 
-        return new CliOptions(gguf, template, showHelp, machine);
+        return new CliOptions(gguf, template, showHelp, machine, inhibitDocumentCreation, inhibitRetrieval, deterministic);
     }
 
     private static string NextValue(string[] args, ref int index, string option)
@@ -135,6 +153,8 @@ internal sealed class CliApp
     private ThreadDto? _activeThread;
     private CancellationTokenSource? _activeTurnCts;
     private bool _machineMode = false;
+    private bool _inhibitDocumentCreation = false;
+    private bool _inhibitRetrieval = false;
 
     public CliApp() { }
 
@@ -143,13 +163,18 @@ internal sealed class CliApp
         Console.OutputEncoding = Encoding.UTF8;
         ConsoleStyling.Initialize();
 
+        _machineMode = options.Machine;
+        _inhibitDocumentCreation = options.InhibitDocumentCreation;
+        _inhibitRetrieval = options.InhibitRetrieval;
+
         if (!TryValidateGguf(options.GgufPath!, out var ggufPath, out var error))
         {
             PrintUsage(error);
             return 1;
         }
 
-        using var engine = new LlamaSharpChatEngine(ggufPath);
+        var runtimeOptions = new CoreRuntimeOptions(options.Deterministic);
+        using var engine = new LlamaSharpChatEngine(ggufPath, runtimeOptions);
         if (!string.IsNullOrWhiteSpace(options.Template))
         {
             engine.UseTemplate(options.Template);
@@ -163,7 +188,7 @@ internal sealed class CliApp
         var scholarEnricher = new ScholarEnricher(new SemanticScholarProvider());
         var wikiEnricher = new WikiEnricher(new WikipediaProvider());
         var documentTool = new DocumentTool(_conversationStore);
-        _turnOrchestrator = new TurnOrchestrator(engine, _conversationStore, _attachmentReaders, webEnricher, scholarEnricher, wikiEnricher, documentTool);
+        _turnOrchestrator = new TurnOrchestrator(engine, _conversationStore, _attachmentReaders, webEnricher, scholarEnricher, wikiEnricher, documentTool, runtimeOptions);
 
         var statusWriter = _machineMode ? Console.Error : Console.Out;
 
@@ -285,7 +310,9 @@ internal sealed class CliApp
                     AlreadyHaveUserMessage: false,
                     DocumentPanelOpen: false,
                     ExistingMessages: existing,
-                    StoredAttachmentNames: storedAttachments),
+                    StoredAttachmentNames: storedAttachments,
+                    InhibitDocumentCreation: _inhibitDocumentCreation,
+                    InhibitRetrieval: _inhibitRetrieval),
                 new CliTurnEventSink(_machineMode),
                 tryBuildKnowledgeTurnAsync: null,
                 _activeTurnCts.Token);
@@ -602,12 +629,13 @@ internal sealed class CliApp
             Aukenid.CLI
 
             Usage:
-              dotnet run --project cli/Aukenid.CLI.csproj -- --gguf <path.gguf> [--template <name>] [--machine]
+              dotnet run --project cli/Aukenid.CLI.csproj -- --gguf <path.gguf> [--template <name>] [--machine] [--deterministic]
 
             Options:
               --gguf <path>          Required path to local .gguf model file
               --template <name>      Optional chat template name (passed to LlamaSharpChatEngine.UseTemplate)
               --machine              Machine mode: suppress UI chrome, status on stderr, emits __TURN_END__ after each reply
+              --deterministic        Use greedy model decoding and a fixed reference date for repeatable test runs
               -h | --help            Show help
 
             See:
@@ -694,7 +722,7 @@ internal static class ConsoleStyling
     }
 }
 
-internal readonly record struct CliOptions(string? GgufPath, string? Template, bool ShowHelp, bool Machine);
+internal readonly record struct CliOptions(string? GgufPath, string? Template, bool ShowHelp, bool Machine, bool InhibitDocumentCreation, bool InhibitRetrieval, bool Deterministic);
 
 internal readonly record struct CommandLine(string Command, string Rest)
 {

@@ -20,6 +20,12 @@ dotnet run --project cli/Aukenid.CLI.csproj -- --gguf /path/to/model.gguf
 
 After loading the model, the app opens an interactive prompt.
 
+Optional workflow flags:
+
+- `--inhibit-document-creation` keeps document requests in regular chat without creating or updating a document.
+- `--inhibit-retrieval` disables web, Wikipedia, and scholarly retrieval for the CLI session. This is useful when evaluating direct chat responses independently of search routing.
+- `--deterministic` uses greedy decoding and a fixed reference date (2025-01-01 00:00 UTC) for repeatable test runs. It is intended for evaluations; normal interactive behavior is unchanged.
+
 ## Normal chat
 
 Type a message and press Enter.

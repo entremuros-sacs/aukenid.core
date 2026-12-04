@@ -31,6 +31,7 @@ public sealed class TurnOrchestrator
     private readonly ScholarEnricher _scholarEnricher;
     private readonly WikiEnricher _wikiEnricher;
     private readonly DocumentTool _documentTool;
+    private readonly CoreRuntimeOptions _runtimeOptions;
 
     public TurnOrchestrator(
         IChatEngine chatEngine,
@@ -39,7 +40,8 @@ public sealed class TurnOrchestrator
         WebEnricher webEnricher,
         ScholarEnricher scholarEnricher,
         WikiEnricher wikiEnricher,
-        DocumentTool documentTool)
+        DocumentTool documentTool,
+        CoreRuntimeOptions? runtimeOptions = null)
     {
         _chatEngine = chatEngine;
         _conversationStore = conversationStore;
@@ -48,6 +50,7 @@ public sealed class TurnOrchestrator
         _scholarEnricher = scholarEnricher;
         _wikiEnricher = wikiEnricher;
         _documentTool = documentTool;
+        _runtimeOptions = runtimeOptions ?? CoreRuntimeOptions.Interactive;
     }
 
     public readonly record struct TurnRequest(
@@ -60,7 +63,9 @@ public sealed class TurnOrchestrator
         bool AlreadyHaveUserMessage,
         bool DocumentPanelOpen,
         IReadOnlyList<MessageDto> ExistingMessages,
-        IReadOnlyList<string> StoredAttachmentNames);
+        IReadOnlyList<string> StoredAttachmentNames,
+        bool InhibitDocumentCreation = false,
+        bool InhibitRetrieval = false);
 
     public readonly record struct TurnResult(
         string Content,
@@ -122,6 +127,28 @@ public sealed class TurnOrchestrator
                 // Do NOT force Chat here: document mode should default to document-only unless the
                 // user explicitly asked for a chat response.
                 Intents = (plan.Intents | ToolRouter.IntentKind.Document) & ~ToolRouter.IntentKind.NewTopic,
+            };
+        }
+
+        // Hosts can opt out of document creation for workflows such as chat-only evaluation.
+        // Apply this after the document-panel preference so the flag always takes precedence.
+        if (input.InhibitDocumentCreation)
+        {
+            plan = plan with
+            {
+                Steps = plan.Steps & ~(ToolRouter.PlanKind.Document | ToolRouter.PlanKind.DocumentVerbatim),
+                Intents = (plan.Intents & ~ToolRouter.IntentKind.Document) | ToolRouter.IntentKind.Chat,
+            };
+        }
+
+        // Functional evaluations can isolate the assistant's direct chat behavior from retrieval
+        // routing. Hosts that need current or sourced information leave this opt-out disabled.
+        if (input.InhibitRetrieval)
+        {
+            plan = plan with
+            {
+                Steps = plan.Steps & ~(ToolRouter.PlanKind.Web | ToolRouter.PlanKind.Wiki | ToolRouter.PlanKind.Scholar),
+                Intents = plan.Intents & ~(ToolRouter.IntentKind.SearchWeb | ToolRouter.IntentKind.SearchWiki | ToolRouter.IntentKind.SearchScholar),
             };
         }
 
@@ -456,7 +483,7 @@ public sealed class TurnOrchestrator
         var turns = new List<ChatTurn>
         {
             ChatStyleTurn,
-            PromptLibrary.RuntimeContextTurn(DateTimeOffset.Now),
+            PromptLibrary.RuntimeContextTurn(_runtimeOptions.CurrentTime),
             new("user", "Ask ONE concise clarification question to proceed. Reply with ONLY the question text.\n\nUser message:\n" + userPrompt),
         };
 
@@ -469,7 +496,7 @@ public sealed class TurnOrchestrator
         var turns = new List<ChatTurn>
         {
             ChatStyleTurn,
-            PromptLibrary.RuntimeContextTurn(DateTimeOffset.Now),
+            PromptLibrary.RuntimeContextTurn(_runtimeOptions.CurrentTime),
             new("user", "Reply with ONE short sentence confirming you updated the side document panel. Do not include the document body.\n\nUser message:\n" + userPrompt),
         };
 
@@ -716,8 +743,9 @@ public sealed class TurnOrchestrator
         }
 
         // Keep behavior consistent and deterministic across all model calls.
-        turns.Insert(0, PromptLibrary.RuntimeContextTurn(DateTimeOffset.Now));
+        turns.Insert(0, PromptLibrary.RuntimeContextTurn(_runtimeOptions.CurrentTime));
         turns.Insert(0, ChatStyleTurn);
+        InsertBeforeLastUser(turns, PromptLibrary.CurrentTurnGuidanceTurn());
 
         return turns;
     }
@@ -768,7 +796,8 @@ public sealed class TurnOrchestrator
             var hasExistingDocument = !string.IsNullOrWhiteSpace(currentDocument);
             if (hasExistingDocument)
             {
-                var editPrompt = DocumentEditOrchestrator.BuildEditTurns(documentTurns, currentDocument, attachmentExcerpts);
+                var editPrompt = DocumentEditOrchestrator.BuildEditTurns(
+                    documentTurns, currentDocument, attachmentExcerpts, _runtimeOptions.CurrentTime);
                 var editResponse = await StreamDocumentAsync(events, threadId, editPrompt.Turns, cancellationToken);
                 patched = DocumentEditOrchestrator.TryApplyPatch(editResponse, editPrompt.Chunks, editPrompt.EditableIds);
 
@@ -803,7 +832,8 @@ public sealed class TurnOrchestrator
             }
             else
             {
-                var generationTurns = DocumentTool.GenerationTurns(documentTurns, currentDocument, attachmentExcerpts);
+                var generationTurns = DocumentTool.GenerationTurns(
+                    documentTurns, currentDocument, attachmentExcerpts, _runtimeOptions.CurrentTime);
                 var generated = await StreamDocumentAsync(events, threadId, generationTurns, cancellationToken);
                 result = _documentTool.Apply(threadId, generated, [], attachmentExcerpts);
             }

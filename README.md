@@ -11,7 +11,7 @@ Not for commercial or any other unauthorized usage.
 - `src/` — packable library (`dotnet pack`)
 - `cli/` — C# interactive console app (`Aukenid.CLI`) used to run the core
 - `tests/` — unit tests
-- `tests/functional/` — promptfoo multi-turn functional suite (`test-cli.py` stdio driver + `promptfooconfig.yaml`)
+- `tests/functional/` — multi-turn functional test harness (`functional-test.js` and `test-cases.json`)
 
 ## Build and test
 
@@ -34,21 +34,21 @@ The app loads the model, prints a short help, then keeps the conversation until 
 
 ## Functional testing
 
-The multi-turn functional suite lives in `tests/functional/` and uses [promptfoo](https://promptfoo.dev/) with the `aukenid.CLI` in `--machine` mode driven through a long-lived stdio subprocess.
+The multi-turn functional suite lives in `tests/functional/` and drives `Aukenid.CLI` in `--machine` mode (low-noise stdout protocol + `__TURN_END__` delimiter).
 
-- `tests/functional/test-cli.py` — stdio driver. Launches the CLI once, sends each user prompt on stdin, and reads the assistant reply from stdout until `__TURN_END__`. `ConversationStore` lives inside the CLI process, so conversation history persists across turns naturally (no `--batch`, no JSON replay, no env vars).
-- `tests/functional/promptfooconfig.yaml` — 12 multi-turn test scenarios across 5 categories (constraint persistence, mid-stream pivot, ambiguity resolution, error correction, long-context state tracking), graded with LLM-as-a-Judge `llm-rubric` assertions over the full transcript.
+- `tests/functional/functional-test.js` — Node.js test runner. Starts a fresh `Aukenid.CLI` per case, sends prompts turn-by-turn, and fails fast on rubric failure.
+- `tests/functional/test-cases.json` — case definitions (multi-turn prompts + rubric text).
+- `tests/functional/promptfooconfig.yaml` — deprecated (kept for reference).
 
-Models are auto-discovered from the Aukenid Desktop app-data `Models` folder (`~/Library/Application Support/Aukenid/Models` on macOS); if multiple `.gguf` files are present you're prompted to pick one. No environment variables are required.
+Rubric grading uses a separate local judge model through `llama.cpp` (`llama-server`). The server loads once for the suite; independent evaluations disable prompt caching so judge context does not carry between calls. The runner will attempt to install `llama.cpp` via Homebrew if `llama-server` is missing.
 
 ```bash
 # Build the CLI
 dotnet build cli/Aukenid.CLI.csproj -c Release
 
-# Run the promptfoo suite (requires Node.js 18+ and an OpenAI key for the simulated user + judge)
+# Run the functional suite (requires Node.js 18+ and llama.cpp)
 cd tests/functional
-npm install -g promptfoo
-promptfoo eval
+node ./functional-test.js
 ```
 
 ## Optional GPU backends

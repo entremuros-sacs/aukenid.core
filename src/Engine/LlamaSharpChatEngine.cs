@@ -21,6 +21,7 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
     private LLamaWeights? _weights;
     private StatelessExecutor? _executor;
     private string? _templateName;
+    private readonly CoreRuntimeOptions _runtimeOptions;
 
     public string? ActiveModelName { get; private set; }
 
@@ -36,9 +37,10 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
     /// </summary>
     public static void PrepareRuntime() => NativeRuntime.Prepare();
 
-    public LlamaSharpChatEngine(string weightsPath)
+    public LlamaSharpChatEngine(string weightsPath, CoreRuntimeOptions? runtimeOptions = null)
     {
         _weightsPath = weightsPath;
+        _runtimeOptions = runtimeOptions ?? CoreRuntimeOptions.Interactive;
     }
 
     public void UseTemplate(string? templateName) => _templateName = templateName;
@@ -318,7 +320,9 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
             // (e.g. "...-Instruct-Instruct-Instruct...") forever instead of reaching EOS - a
             // different failure from the turn-boundary one above, since it never emits a stop
             // sequence at all. 1.1 is llama.cpp's own long-standing default for this reason.
-            SamplingPipeline = new DefaultSamplingPipeline { RepeatPenalty = 1.1f },
+            SamplingPipeline = _runtimeOptions.IsDeterministic
+                ? new DefaultSamplingPipeline { Temperature = 0f, RepeatPenalty = 1.1f }
+                : new DefaultSamplingPipeline { RepeatPenalty = 1.1f },
         };
 
         await foreach (var token in InferTokensAsync(prompt, inferenceParams, cancellationToken))
@@ -417,7 +421,7 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
                 var routePrompt = FormatTurns(
                 [
                     new ChatTurn("system", PromptLibrary.Get(PromptKey.ChatStyleSystem)),
-                    PromptLibrary.RuntimeContextTurn(DateTimeOffset.Now),
+                    PromptLibrary.RuntimeContextTurn(_runtimeOptions.CurrentTime),
                     new ChatTurn("system", PromptLibrary.Get(PromptKey.ToolRouterSystem)),
                     new ChatTurn("user", BuildRouteUserTurn(recentTurns, prompt)),
                 ]);
@@ -426,7 +430,9 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
                     // The schema is 7 fields now (document, folder, newTopic added); too tight a budget
                     // lets generation get cut off before the closing brace, which fails the whole parse.
                     MaxTokens = 112,
-                    SamplingPipeline = new DefaultSamplingPipeline { Temperature = 0.1f },
+                    SamplingPipeline = _runtimeOptions.IsDeterministic
+                        ? new DefaultSamplingPipeline { Temperature = 0f }
+                        : new DefaultSamplingPipeline { Temperature = 0.1f },
                 };
 
                 var raw = string.Empty;
@@ -483,11 +489,15 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
                 var titlePrompt = FormatTurns(
                 [
                     new ChatTurn("system", PromptLibrary.Get(PromptKey.ChatStyleSystem)),
-                    PromptLibrary.RuntimeContextTurn(DateTimeOffset.Now),
+                    PromptLibrary.RuntimeContextTurn(_runtimeOptions.CurrentTime),
                     new ChatTurn("user", "Reply with only a short 3 to 6 word topic title (no quotes, no trailing punctuation). "
                         + "Use the SAME language as the message. Do not translate.\n\nMessage:\n" + prompt),
                 ]);
                 var inferenceParams = new InferenceParams { MaxTokens = 16 };
+                if (_runtimeOptions.IsDeterministic)
+                {
+                    inferenceParams.SamplingPipeline = new DefaultSamplingPipeline { Temperature = 0f };
+                }
 
                 var raw = string.Empty;
                 await foreach (var token in _executor.InferAsync(titlePrompt, inferenceParams, cancellationToken))

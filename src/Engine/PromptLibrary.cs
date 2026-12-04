@@ -17,6 +17,7 @@ internal enum PromptKey
     ToolRouterSystem,
     ToolQueryRewriteSystem,
     ChatStyleSystem,
+    CurrentTurnGuidance,
     ThreadSummaryNote,
     ThreadSummarySystem,
     DocumentGuidance,
@@ -54,6 +55,9 @@ public static class PromptLibrary
     public static ChatTurn CodeExplanationTurn() => new("system", Get(PromptKey.CodeExplanation));
 
     public static ChatTurn ChatStyleTurn() => new("system", Get(PromptKey.ChatStyleSystem));
+
+    /// <summary>A short reminder placed near the newest user turn so small models apply the chat policy.</summary>
+    public static ChatTurn CurrentTurnGuidanceTurn() => new("system", Get(PromptKey.CurrentTurnGuidance));
 
     /// <summary>
     /// Runtime facts the model may need for any workflow (chat, routing, document, retrieval):

@@ -55,10 +55,11 @@ public sealed class DocumentTool
     public static IReadOnlyList<ChatTurn> GenerationTurns(
         IReadOnlyList<ChatTurn> recentTurns,
         string? currentDocument,
-        IReadOnlyList<AttachmentExcerpt> attachmentExcerpts)
+        IReadOnlyList<AttachmentExcerpt> attachmentExcerpts,
+        DateTimeOffset? currentTime = null)
     {
         var turns = new List<ChatTurn>();
-        turns.AddRange(PromptLibrary.StandardPrefixTurns(DateTimeOffset.Now));
+        turns.AddRange(PromptLibrary.StandardPrefixTurns(currentTime ?? DateTimeOffset.Now));
         turns.Add(new("system", PromptLibrary.Get(PromptKey.DocumentGenerationSystem)));
 
         var languageAnchor = BuildLanguageAnchor(recentTurns, forEditBlocks: false);

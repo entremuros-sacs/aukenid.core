@@ -29,11 +29,12 @@ public static partial class DocumentEditOrchestrator
     public static EditPrompt BuildEditTurns(
         IReadOnlyList<ChatTurn> recentTurns,
         string? currentDocument,
-        IReadOnlyList<AttachmentExcerpt> attachmentExcerpts)
+        IReadOnlyList<AttachmentExcerpt> attachmentExcerpts,
+        DateTimeOffset? currentTime = null)
     {
         var chunks = DocumentChunker.Chunk(currentDocument);
         var turns = new List<ChatTurn>();
-        turns.AddRange(PromptLibrary.StandardPrefixTurns(DateTimeOffset.Now));
+        turns.AddRange(PromptLibrary.StandardPrefixTurns(currentTime ?? DateTimeOffset.Now));
         turns.Add(new("system", PromptLibrary.Get(PromptKey.DocumentChunkEditSystem)));
 
 	        var languageAnchor = DocumentTool.BuildLanguageAnchor(recentTurns, forEditBlocks: true);
