@@ -49,6 +49,7 @@ Options:
   --dotnet <path>       dotnet host path override
   --case <id>           Run a single case id (e.g., 1A)
   --inhibitRetrieval    Disable live retrieval for all cases
+  --comment <text>      Optional comment added to the report header
   -h, --help            Show this help
 `;
 }
@@ -63,6 +64,7 @@ function parseArgs(args) {
     dotnet: "",
     onlyCase: "",
     inhibitRetrieval: false,
+    comment: "",
   };
 
   for (let i = 0; i < args.length; i += 1) {
@@ -90,6 +92,7 @@ function parseArgs(args) {
       case "--dotnet": config.dotnet = value(); break;
       case "--case": config.onlyCase = value(); break;
       case "--inhibitRetrieval": config.inhibitRetrieval = true; break;
+      case "--comment": config.comment = value(); break;
       default: throw new Error(`unknown argument: ${arg}`);
     }
   }
@@ -339,11 +342,11 @@ function renderReportSummary(report) {
     "# Functional test results",
     "",
     `- Started: ${report.startedAt}`,
-    ...(report.completedAt ? [`- Completed: ${report.completedAt}`, `- Duration: ${report.elapsedSeconds}s`] : []),
+    ...(report.completedAt ? [`- Completed: ${report.completedAt}`, `- Duration: ${report.elapsedDisplay}`] : []),
     `- **Grand total: ${passCount} passed, ${partialCount} partial, ${failCount} failed, ${errorCount} errors (${report.cases.length} cases).**`,
     `- Progress: ${completedCount}/${report.cases.length} complete; ${runningCount} running, ${pendingCount} pending.`,
     "",
-    "| Test case | Description | Total turns | Status | Failed/error/partial at turn |",
+    "| Test case | Description | Total turns | Status | at turn |",
     "|---|---|---:|---|---|",
     ...rows,
     "",
@@ -365,6 +368,7 @@ function initializeReport(config, selectedCases) {
   const startedAt = startedDate.toISOString();
   const detail = [
     `- Started: ${startedAt}`,
+    ...(config.comment ? ["", `**Comment**: ${config.comment}`, ""] : []),
     `- Cases file: ${config.casesFile}`,
     `- Cases selected: ${selectedCases.length}`,
     `- Judge mode: judge every turn; partial at score ≥ ${PARTIAL_SCORE_THRESHOLD}, stop on hard failure`,
@@ -471,6 +475,17 @@ function finishCaseReport(report, record, status, failedTurn = "—", failure = 
   refreshReportSummary(report);
 }
 
+function formatDuration(seconds) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  const parts = [];
+  if (h > 0) parts.push(`${h}h`);
+  if (m > 0 || h > 0) parts.push(`${m}m`);
+  parts.push(`${s}s`);
+  return parts.join(" ");
+}
+
 function formatReportTimestamp(date) {
   const pad = value => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}.${pad(date.getMinutes())}`;
@@ -479,6 +494,7 @@ function formatReportTimestamp(date) {
 function finalizeReport(report, elapsedSeconds) {
   report.completedAt = new Date().toISOString();
   report.elapsedSeconds = elapsedSeconds;
+  report.elapsedDisplay = formatDuration(elapsedSeconds);
   refreshReportSummary(report);
   const passCount = report.cases.filter(testCase => String(testCase.status).replaceAll("*", "") === "passed").length;
   const partialCount = report.cases.filter(testCase => testCase.status === "partial").length;
@@ -1028,7 +1044,7 @@ async function main() {
 
   const elapsedSeconds = Math.floor((Date.now() - startTime) / 1000);
   finalizeReport(report, elapsedSeconds);
-  console.log(`\nDone in ${elapsedSeconds}s. Passed: ${passCount}. Partial: ${partialCount}. Failed: ${failCount}. Errors: ${errorCount}.`);
+  console.log(`\nDone in ${formatDuration(elapsedSeconds)}. Passed: ${passCount}. Partial: ${partialCount}. Failed: ${failCount}. Errors: ${errorCount}.`);
   return passCount === selectedCases.length && partialCount === 0 && failCount === 0 && errorCount === 0 ? 0 : 1;
 }
 
