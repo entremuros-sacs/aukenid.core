@@ -223,6 +223,35 @@ function attachStderrLogger(child, prefix, onLine = () => {}) {
   });
 }
 
+function attachStderrCapture(child, onChunk, onLine) {
+  let buffer = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", chunk => {
+    onChunk(chunk);
+    buffer += chunk;
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop();
+    for (const line of lines) onLine(line);
+  });
+  child.stderr.on("end", () => {
+    if (buffer) onLine(buffer);
+  });
+}
+
+function isRuntimeTraceLine(line) {
+  return line.includes("[web.rerank]")
+    || line.includes("aukenid tools:")
+    || line.includes("aukenid web.search:");
+}
+
+function writeRuntimeTrace(label, lines, emptyMessage) {
+  const relevantLines = lines.filter(isRuntimeTraceLine);
+  writeReport(markdownBlock(
+    label,
+    relevantLines.length > 0 ? relevantLines.join("\n") : emptyMessage,
+  ));
+}
+
 function waitForReady(child, readyState, timeoutMs) {
   return new Promise((resolve, reject) => {
     if (readyState.ready) return resolve();
@@ -368,7 +397,7 @@ function initializeReport(config, selectedCases) {
   const startedAt = startedDate.toISOString();
   const detail = [
     `- Started: ${startedAt}`,
-    ...(config.comment ? ["", `**Comment**: ${config.comment}`, ""] : []),
+    config.comment ? `- Comment: ${config.comment}` : "",
     `- Cases file: ${config.casesFile}`,
     `- Cases selected: ${selectedCases.length}`,
     `- Judge mode: judge every turn; partial at score ≥ ${PARTIAL_SCORE_THRESHOLD}, stop on hard failure`,
@@ -428,21 +457,33 @@ function beginCaseReport(report, testCase) {
   return record;
 }
 
-function writeTurnReport(turnNumber, totalTurns, prompt, response, rubric, judgment) {
+function writeTurnReport(turnNumber, totalTurns, prompt, response, rubric, judgment, runtimeTrace = []) {
   let text = `### Turn ${turnNumber}/${totalTurns}\n\n`;
   text += markdownBlock("User prompt", prompt);
   if (response !== undefined) text += markdownBlock("Assistant response", response);
   else text += `**Assistant response:** No complete response was received.\n\n`;
+  text += markdownBlock(
+    "CLI routing and reranker trace",
+    runtimeTrace.length > 0
+      ? runtimeTrace.join("\n")
+      : "No routing, web-search, or reranker log lines were emitted for this turn.",
+  );
   if (rubric) text += markdownBlock("Turn rubric", rubric);
   writeReport(text);
   if (judgment) writeJudgmentReport(judgment);
 }
 
-function writeInjectedFollowUpReport(afterTurnNumber, totalTurns, prompt, response, rubric, judgment) {
+function writeInjectedFollowUpReport(afterTurnNumber, totalTurns, prompt, response, rubric, judgment, runtimeTrace = []) {
   let text = `### Injected follow-up (after turn ${afterTurnNumber}/${totalTurns})\n\n`;
   text += markdownBlock("Injected user prompt", prompt);
   if (response !== undefined) text += markdownBlock("Assistant response", response);
   else text += `**Assistant response:** No complete response was received.\n\n`;
+  text += markdownBlock(
+    "CLI routing and reranker trace",
+    runtimeTrace.length > 0
+      ? runtimeTrace.join("\n")
+      : "No routing, web-search, or reranker log lines were emitted for this follow-up.",
+  );
   if (rubric) text += markdownBlock("Original turn rubric", rubric);
   writeReport(text);
   if (judgment) writeJudgmentReport(judgment);
@@ -728,9 +769,14 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
   currentCli = child;
   const outputLines = new LineQueue(child.stdout);
   const readyState = { ready: false, listeners: new Set() };
-  child.stderr.on("data", chunk => {
-    if (chunk.toString().includes("Ready")) markReady(readyState);
-  });
+  const stderrLines = [];
+  attachStderrCapture(
+    child,
+    chunk => {
+      if (chunk.includes("Ready")) markReady(readyState);
+    },
+    line => stderrLines.push(line),
+  );
 
   try {
     await waitForReady(child, readyState, READY_TIMEOUT_MS);
@@ -738,9 +784,20 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
     await stopChild(child, false);
     currentCli = null;
     console.error(`[FAIL] ${error.message}`);
+    writeRuntimeTrace(
+      "Reranker startup trace",
+      stderrLines,
+      "No [web.rerank] startup messages were emitted by the CLI.",
+    );
     finishCaseReport(report, record, "failed", "startup", error.message);
     return { status: "failed", failedTurn: "startup", failure: error.message };
   }
+
+  writeRuntimeTrace(
+    "Reranker startup trace",
+    stderrLines,
+    "No [web.rerank] startup messages were emitted by the CLI.",
+  );
 
   const turns = Array.isArray(testCase.turns) ? testCase.turns : [];
   const totalTurns = turns.length;
@@ -761,12 +818,15 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
     process.stdout.write(`\rCase ${caseId}: Turn ${turnNumber}/${totalTurns}`);
 
     let assistantReply;
+    const turnStderrStart = stderrLines.length;
     try {
       child.stdin.write(`${userLine}\n`);
       assistantReply = await readTurn(outputLines, child, TURN_TIMEOUT_MS);
+      await new Promise(resolve => setImmediate(resolve));
     } catch (error) {
       console.error(`[FAIL] ${error.message}`);
-      writeTurnReport(turnNumber, totalTurns, userPrompt, undefined, turnRubric, null);
+      const runtimeTrace = stderrLines.slice(turnStderrStart).filter(isRuntimeTraceLine);
+      writeTurnReport(turnNumber, totalTurns, userPrompt, undefined, turnRubric, null, runtimeTrace);
       caseStatus = "failed";
       failedTurn = turnNumber;
       failure = error.message;
@@ -789,7 +849,8 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
 
     const clarificationOnly = isClarificationOnlyResponse(assistantReply)
       && !expectsQuestions(userPrompt, turnRubric);
-    writeTurnReport(turnNumber, totalTurns, userPrompt, assistantReply, turnRubric);
+    const runtimeTrace = stderrLines.slice(turnStderrStart).filter(isRuntimeTraceLine);
+    writeTurnReport(turnNumber, totalTurns, userPrompt, assistantReply, turnRubric, undefined, runtimeTrace);
 
     let result;
     try {
@@ -823,18 +884,28 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
       const followUpTurnNumber = isFinalTurn ? turnNumber + 1 : turnNumber;
       const followUpTotalTurns = isFinalTurn ? totalTurns + 1 : totalTurns;
       let followUpReply;
+      const followUpStderrStart = stderrLines.length;
       try {
         child.stdin.write(`${followUpLine}\n`);
         followUpReply = await readTurn(outputLines, child, TURN_TIMEOUT_MS);
+        await new Promise(resolve => setImmediate(resolve));
       } catch (error) {
-        writeInjectedFollowUpReport(turnNumber, totalTurns, followUpPrompt, undefined, turnRubric, {
-          notRunReason: `recovery failed (${error.message}); the original failed judgment remains in effect`,
-        });
+        const runtimeTrace = stderrLines.slice(followUpStderrStart).filter(isRuntimeTraceLine);
+        writeInjectedFollowUpReport(
+          turnNumber,
+          totalTurns,
+          followUpPrompt,
+          undefined,
+          turnRubric,
+          { notRunReason: `recovery failed (${error.message}); the original failed judgment remains in effect` },
+          runtimeTrace,
+        );
       }
 
       if (followUpReply !== undefined) {
         const recoveryReply = stripSourcesSection(followUpReply);
-        writeInjectedFollowUpReport(turnNumber, totalTurns, followUpPrompt, followUpReply, turnRubric);
+        const runtimeTrace = stderrLines.slice(followUpStderrStart).filter(isRuntimeTraceLine);
+        writeInjectedFollowUpReport(turnNumber, totalTurns, followUpPrompt, followUpReply, turnRubric, undefined, runtimeTrace);
         try {
           const recoveryResult = await judgeRubric(
             apiKey,

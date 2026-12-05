@@ -19,6 +19,9 @@ public interface IChatEngine
     /// <summary>Full assistant reply for this turn list (concatenated <see cref="StreamAsync"/> tokens).</summary>
     Task<string> CompleteAsync(IReadOnlyList<ChatTurn> turns, CancellationToken cancellationToken);
 
+    /// <summary>Completes an isolated, bounded ranking prompt using a dedicated inference context.</summary>
+    Task<string?> CompleteRerankingAsync(IReadOnlyList<ChatTurn> turns, CancellationToken cancellationToken);
+
     /// <summary>i18n key set after <see cref="StreamAsync"/> when the KV window filled before EOS.</summary>
     string? StreamNoticeKey { get; }
 

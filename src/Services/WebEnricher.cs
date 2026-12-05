@@ -15,14 +15,17 @@ public sealed class WebEnricher
 {
     private readonly ISearchProvider _search;
     private readonly WebFetchService _fetch;
+    private readonly WebSearchReranker _reranker;
 
-    public WebEnricher(ISearchProvider search, WebFetchService fetch)
+    public WebEnricher(ISearchProvider search, WebFetchService fetch, WebSearchReranker? reranker = null)
     {
         _search = search;
         _fetch = fetch;
+        _reranker = reranker ?? new WebSearchReranker();
     }
 
     public async Task<(ChatTurn? Turn, IReadOnlyList<Citation> Citations)> EnrichAsync(
+        IChatEngine engine,
         string userPrompt,
         string? searchText,
         CancellationToken cancellationToken)
@@ -45,7 +48,9 @@ public sealed class WebEnricher
 
         if (!string.IsNullOrWhiteSpace(searchText) && pastedUrl is null && queryUrl is null)
         {
-            hits = await _search.SearchAsync(new SearchQuery(searchText.Trim()), cancellationToken);
+            var query = searchText.Trim();
+            hits = await _search.SearchAsync(new SearchQuery(query, Limit: 10), cancellationToken);
+            hits = await _reranker.RerankAsync(engine, query, hits, cancellationToken);
         }
 
         var fetchUrl = pastedUrl

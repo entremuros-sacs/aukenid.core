@@ -20,6 +20,8 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
     private string _weightsPath;
     private LLamaWeights? _weights;
     private StatelessExecutor? _executor;
+    private StatelessExecutor? _rerankingExecutor;
+    private readonly SemaphoreSlim _rerankingGate = new(1, 1);
     private string? _templateName;
     private readonly CoreRuntimeOptions _runtimeOptions;
 
@@ -67,16 +69,12 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
     }
 
     /// <summary>
-    /// Applies memory-mapping, memory-locking, and (optionally) performance settings to
-    /// <see cref="ModelParams"/>. mmap is pinned <c>true</c> and mlock pinned <c>false</c>
-    /// so the behaviour is explicit and does not depend on LLamaSharp defaults.
+    /// Applies the optional performance settings to <see cref="ModelParams"/>.
+    /// LLamaSharp 0.30 no longer exposes mmap/mlock options, so model loading uses
+    /// the backend defaults for those settings.
     /// </summary>
     private static void ApplyOptimizationSettings(ModelParams p, bool optimized)
     {
-        // --- Memory (always explicit) ---
-        p.UseMemorymap = true;   // map GGUF from SSD, page only what is needed
-        p.UseMemoryLock = false; // do not pin the whole model in physical RAM
-
         if (!optimized)
         {
             return;
@@ -222,13 +220,56 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
             }
 
             var previous = _weights;
+            DisposeExecutor(_executor);
+            DisposeExecutor(_rerankingExecutor);
             _weights = newWeights;
             _executor = newExecutor;
+            _rerankingExecutor = TryCreateRerankingExecutor(path, newWeights, IsGpuEnabled);
             _weightsPath = path;
             previous?.Dispose();
             _templateName ??= GalleryTemplate.FamilyFromMetadata(newWeights.Metadata);
             ActiveModelName = BuildShortName(_weights.Metadata);
+            if (_rerankingExecutor is not null)
+            {
+                WriteRerankingConsole($"dedicated context ready for {ActiveModelName}");
+            }
         }, cancellationToken);
+    }
+
+    private static StatelessExecutor? TryCreateRerankingExecutor(string path, LLamaWeights weights, bool useGpu)
+    {
+        WriteRerankingConsole("creating dedicated 2048-token context from the loaded chat model");
+        try
+        {
+            var parameters = new ModelParams(path)
+            {
+                ContextSize = 2048,
+                GpuLayerCount = useGpu ? 999 : 0,
+                MainGpu = 0,
+                NoKqvOffload = false,
+                TypeK = GGMLType.GGML_TYPE_Q8_0,
+                TypeV = GGMLType.GGML_TYPE_Q8_0,
+            };
+            ApplyOptimizationSettings(parameters, optimized: true);
+            parameters.ContextSize = 2048;
+            return new StatelessExecutor(weights, parameters);
+        }
+        catch (Exception ex)
+        {
+            WriteRerankingConsole("dedicated context unavailable; web search will keep provider order. " + HostLog.Describe(ex));
+            return null;
+        }
+    }
+
+    private static void WriteRerankingConsole(string message) =>
+        Console.Error.WriteLine($"[web.rerank] {HostLog.Sanitize(message)}");
+
+    private static void DisposeExecutor(StatelessExecutor? executor)
+    {
+        if (executor is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
     }
 
     private static ModelParams? TryCreateGpuParams(string path)
@@ -325,7 +366,7 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
                 : new DefaultSamplingPipeline { RepeatPenalty = 1.1f },
         };
 
-        await foreach (var token in InferTokensAsync(prompt, inferenceParams, cancellationToken))
+        await foreach (var token in InferTokensAsync(_executor, prompt, inferenceParams, cancellationToken))
         {
             yield return token;
         }
@@ -342,14 +383,55 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
         return reply.ToString();
     }
 
+    public async Task<string?> CompleteRerankingAsync(IReadOnlyList<ChatTurn> turns, CancellationToken cancellationToken)
+    {
+        if (_rerankingExecutor is null || _weights is null)
+        {
+            return null;
+        }
+
+        await _rerankingGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var prompt = FormatTurns(turns);
+            var inferenceParams = new InferenceParams
+            {
+                MaxTokens = 48,
+                AntiPrompts = GalleryTemplate.StopSequences(_templateName),
+                SamplingPipeline = new DefaultSamplingPipeline { Temperature = 0f, RepeatPenalty = 1.1f },
+            };
+            var reply = new System.Text.StringBuilder();
+            var enumerator = _rerankingExecutor.InferAsync(prompt, inferenceParams, cancellationToken)
+                .GetAsyncEnumerator(cancellationToken);
+            try
+            {
+                while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+                {
+                    reply.Append(enumerator.Current);
+                }
+            }
+            finally
+            {
+                await enumerator.DisposeAsync().ConfigureAwait(false);
+            }
+
+            return reply.ToString();
+        }
+        finally
+        {
+            _rerankingGate.Release();
+        }
+    }
+
     // Yield each token as llama.cpp produces it. The local WebView paints that stream.
     // A context overflow keeps the tokens already produced and records StreamNoticeKey.
     private async IAsyncEnumerable<string> InferTokensAsync(
+        StatelessExecutor executor,
         string prompt,
         InferenceParams inferenceParams,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var enumerator = _executor!.InferAsync(prompt, inferenceParams, cancellationToken)
+        var enumerator = executor.InferAsync(prompt, inferenceParams, cancellationToken)
             .GetAsyncEnumerator(cancellationToken);
         try
         {
@@ -398,7 +480,13 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
         return PromptTemplateTransformer.ToModelPrompt(template);
     }
 
-    public void Dispose() => _weights?.Dispose();
+    public void Dispose()
+    {
+        DisposeExecutor(_executor);
+        DisposeExecutor(_rerankingExecutor);
+        _weights?.Dispose();
+        _rerankingGate.Dispose();
+    }
 
     // Asks the same local model for a short topic title instead of just truncating the raw prompt.
     // StatelessExecutor builds a fresh completion per call (no shared conversation state), but it's not

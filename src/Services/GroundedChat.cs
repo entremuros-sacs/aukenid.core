@@ -139,9 +139,9 @@ public sealed class GroundedChat
         {
             try
             {
-                var web = await _web.EnrichAsync(userText, plan.Query, cancellationToken);
+                var web = await _web.EnrichAsync(engine, userText, plan.Query, cancellationToken);
                 InsertBeforeLastUser(turns, web.Turn);
-                citations.AddRange(web.Citations);
+                citations.InsertRange(0, web.Citations);
             }
             catch (OperationCanceledException)
             {

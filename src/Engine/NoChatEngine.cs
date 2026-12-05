@@ -47,6 +47,9 @@ public sealed class NoChatEngine : IChatEngine
         return reply.ToString();
     }
 
+    public Task<string?> CompleteRerankingAsync(IReadOnlyList<ChatTurn> turns, CancellationToken cancellationToken) =>
+        Task.FromResult<string?>(null);
+
     // No real model to ask for a topic - caller falls back to a truncated-prompt title.
     public Task<string?> TryGenerateTitleAsync(string prompt, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
 

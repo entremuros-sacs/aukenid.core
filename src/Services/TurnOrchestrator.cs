@@ -165,6 +165,8 @@ public sealed class TurnOrchestrator
             };
         }
 
+        HostLog.Line("tools", $"plan web={plan.Web} wiki={plan.Wiki} scholar={plan.Scholar} retrievalInhibited={input.InhibitRetrieval}");
+
         var documentOnly = plan.Document
             && plan.HasIntent(ToolRouter.IntentKind.Document)
             && !plan.HasIntent(ToolRouter.IntentKind.Chat);
@@ -244,9 +246,9 @@ public sealed class TurnOrchestrator
                 {
                     try
                     {
-                        var web = await _webEnricher.EnrichAsync(input.Content, plan.Query, cancellationToken);
+                        var web = await _webEnricher.EnrichAsync(_chatEngine, input.Content, plan.Query, cancellationToken);
                         webTurn = web.Turn;
-                        citations.AddRange(web.Citations);
+                        citations.InsertRange(0, web.Citations);
                     }
                     catch (OperationCanceledException)
                     {
