@@ -70,6 +70,8 @@ internal sealed class Program
               --route-probe <file>   Diagnostic: route each probe in a JSON file ([{"id","history":[{"role","content"}],"prompt"}])
                                      through intent detection and the tooling stage, print one JSON line per probe, and exit.
                                      No answers are generated and no searches are run.
+              --check-probe <file>   Diagnostic: with --check-prompt <file>, run that system prompt over stored draft answers
+                                     ([{"id","expect","history","prompt","answer"}]), print one JSON line per probe, and exit.
               -h | --help            Show help
 
             See:
@@ -85,6 +87,8 @@ internal sealed class Program
         bool inhibitDocumentCreation = false;
         bool inhibitRetrieval = false;
         string? routeProbe = null;
+        string? checkProbe = null;
+        string? checkPrompt = null;
         bool deterministic = false;
         var showHelp = false;
 
@@ -128,6 +132,14 @@ internal sealed class Program
                     routeProbe = NextValue(args, ref index, "--route-probe");
                     break;
 
+                case "--check-probe":
+                    checkProbe = NextValue(args, ref index, "--check-probe");
+                    break;
+
+                case "--check-prompt":
+                    checkPrompt = NextValue(args, ref index, "--check-prompt");
+                    break;
+
                 case "--host-log":
                     // Diagnostic: print routing decisions (intents, search query, plan) to stderr.
                     Aukenid.Core.Engine.HostLog.SetEnabled(true);
@@ -142,7 +154,7 @@ internal sealed class Program
             }
         }
 
-        return new CliOptions(gguf, template, showHelp, machine, inhibitDocumentCreation, inhibitRetrieval, deterministic, routeProbe);
+        return new CliOptions(gguf, template, showHelp, machine, inhibitDocumentCreation, inhibitRetrieval, deterministic, routeProbe, checkProbe, checkPrompt);
     }
 
     private static string NextValue(string[] args, ref int index, string option)
@@ -211,6 +223,11 @@ internal sealed class CliApp
 
         var modelName = engine.ActiveModelName ?? Path.GetFileNameWithoutExtension(ggufPath);
         statusWriter.WriteLine($"Ready ({modelName}).");
+
+        if (options.CheckProbePath is not null && options.CheckPromptPath is not null)
+        {
+            return await RunCheckProbesAsync(engine, options.CheckProbePath, options.CheckPromptPath);
+        }
 
         if (options.RouteProbePath is not null)
         {
@@ -682,6 +699,47 @@ internal sealed class CliApp
         return 0;
     }
 
+    // Diagnostic: asks the model, with the system prompt read from a file, to review stored draft
+    // answers. Input: [{"id","expect","history":[{"role","content"}],"prompt","answer"}]. One JSON
+    // line per probe. No searches, no engine behaviour involved.
+    private static async Task<int> RunCheckProbesAsync(IChatEngine engine, string path, string promptPath)
+    {
+        var system = (await File.ReadAllTextAsync(promptPath)).Trim();
+        using var probes = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(path));
+        foreach (var probe in probes.RootElement.EnumerateArray())
+        {
+            var id = probe.GetProperty("id").GetString() ?? string.Empty;
+            var expect = probe.TryGetProperty("expect", out var expectElement) ? expectElement.GetString() : null;
+            var text = new System.Text.StringBuilder();
+            if (probe.TryGetProperty("history", out var historyElement) && historyElement.GetArrayLength() > 0)
+            {
+                text.Append("Earlier conversation:\n");
+                foreach (var turn in historyElement.EnumerateArray())
+                {
+                    var role = turn.GetProperty("role").GetString() ?? "user";
+                    var content = turn.GetProperty("content").GetString() ?? string.Empty;
+                    if (role != "user" && content.Length > 600)
+                    {
+                        content = content[..600] + "...";
+                    }
+
+                    text.Append(role == "user" ? "User: " : "Assistant: ").Append(content).Append('\n');
+                }
+
+                text.Append('\n');
+            }
+
+            text.Append("Newest user message:\n").Append(probe.GetProperty("prompt").GetString()).Append("\n\n");
+            text.Append("Draft answer:\n").Append(probe.GetProperty("answer").GetString());
+
+            var turns = new List<ChatTurn> { new("system", system), new("user", text.ToString()) };
+            var verdict = (await engine.CompleteAsync(turns, CancellationToken.None)).Trim();
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { id, expect, verdict }));
+        }
+
+        return 0;
+    }
+
     private void PrintUsage(string? error = null)
     {
         if (!string.IsNullOrWhiteSpace(error))
@@ -788,7 +846,7 @@ internal static class ConsoleStyling
     }
 }
 
-internal readonly record struct CliOptions(string? GgufPath, string? Template, bool ShowHelp, bool Machine, bool InhibitDocumentCreation, bool InhibitRetrieval, bool Deterministic, string? RouteProbePath = null);
+internal readonly record struct CliOptions(string? GgufPath, string? Template, bool ShowHelp, bool Machine, bool InhibitDocumentCreation, bool InhibitRetrieval, bool Deterministic, string? RouteProbePath = null, string? CheckProbePath = null, string? CheckPromptPath = null);
 
 internal readonly record struct CommandLine(string Command, string Rest)
 {
