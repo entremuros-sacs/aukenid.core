@@ -373,15 +373,13 @@ function renderReportSummary(report) {
       String(testCase.failedTurn),
     ];
   });
-  const headers = ["Test case", "Description", "Total turns", "Status", "at turn"];
-  const widths = headers.map((header, index) => Math.max(
-    header.length,
-    ...rows.map(row => row[index].length),
+  const headers = ["Test<br>case", "Description", "Total<br> turns", "Status", "at turn"];
+  const widths = headers.map((_, index) => rows.reduce(
+    (width, row) => Math.max(width, row[index].length),
+    0,
   ));
   const formatRow = cells => `| ${cells.map((cell, index) => cell.padEnd(widths[index])).join(" | ")} |`;
-  const separator = `| ${widths.map((width, index) => index === 2
-    ? `${"-".repeat(Math.max(3, width - 1))}:`
-    : "-".repeat(Math.max(3, width))).join(" | ")} |`;
+  const separator = `| ${"-".repeat(Math.max(3, "Test case".length, widths[0]))} | ${"-".repeat(Math.max(3, widths[1]))} | :---: | --- | :---: |`;
   return [
     "# Functional test results",
     "",
