@@ -541,6 +541,72 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
         }, cancellationToken);
     }
 
+    // Tooling stage. Intent detection decides everything at once and, on follow-up turns, a small
+    // model tends to propose searches for the whole conversation. This asks one narrow question
+    // about the newest message only, so the search decision does not depend on that big prompt.
+    public Task<string?> DecideSearchQueryAsync(IReadOnlyList<ChatTurn> recentTurns, string prompt, CancellationToken cancellationToken)
+    {
+        if (_executor is null)
+        {
+            return Task.FromResult<string?>(null);
+        }
+
+        return Task.Run(async () =>
+        {
+            try
+            {
+                var toolingPrompt = FormatTurns(
+                [
+                    PromptLibrary.RuntimeContextTurn(_runtimeOptions.CurrentTime),
+                    new ChatTurn("system", PromptLibrary.Get(PromptKey.ToolQueryRewriteSystem)),
+                    new ChatTurn("user", BuildToolingUserTurn(recentTurns, prompt)),
+                ]);
+                var inferenceParams = new InferenceParams
+                {
+                    MaxTokens = 24,
+                    AntiPrompts = GalleryTemplate.StopSequences(_templateName),
+                    // A routing decision must be stable in every mode, not only in deterministic runs.
+                    SamplingPipeline = new DefaultSamplingPipeline { Temperature = 0f },
+                };
+
+                var raw = string.Empty;
+                await foreach (var token in _executor.InferAsync(toolingPrompt, inferenceParams, cancellationToken))
+                {
+                    raw += token;
+                }
+
+                var query = ToolRouter.ParseToolingQuery(raw);
+                HostLog.Line("tools", $"tooling query=\"{query}\"");
+                return (string?)query;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                HostLog.Line("tools", "tooling stage failed " + HostLog.Describe(ex));
+                return null;
+            }
+        }, cancellationToken);
+    }
+
+    private static string BuildToolingUserTurn(IReadOnlyList<ChatTurn> recentTurns, string prompt)
+    {
+        if (recentTurns.Count == 0)
+        {
+            return "Newest message: " + prompt;
+        }
+
+        var lines = recentTurns.TakeLast(4).Select(turn =>
+        {
+            var role = turn.Role == "user" ? "User" : "Assistant";
+            return $"{role}: {CollapseAndCap(turn.Content, 300)}";
+        });
+
+        return "Recent conversation:\n" + string.Join('\n', lines) + "\n\nNewest message: " + prompt;
+    }
+
     private static string BuildRouteUserTurn(IReadOnlyList<ChatTurn> recentTurns, string prompt)
     {
         if (recentTurns.Count == 0)

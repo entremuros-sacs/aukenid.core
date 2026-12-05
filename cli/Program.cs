@@ -67,6 +67,9 @@ internal sealed class Program
               --inhibit-document-creation  Keep document requests in regular chat without creating documents
               --inhibit-retrieval    Disable web, Wikipedia, and scholar retrieval for this CLI session
               --host-log             Print routing diagnostics (intents, search query, plan) to stderr
+              --route-probe <file>   Diagnostic: route each probe in a JSON file ([{"id","history":[{"role","content"}],"prompt"}])
+                                     through intent detection and the tooling stage, print one JSON line per probe, and exit.
+                                     No answers are generated and no searches are run.
               -h | --help            Show help
 
             See:
@@ -81,6 +84,7 @@ internal sealed class Program
         bool machine = false;
         bool inhibitDocumentCreation = false;
         bool inhibitRetrieval = false;
+        string? routeProbe = null;
         bool deterministic = false;
         var showHelp = false;
 
@@ -120,6 +124,10 @@ internal sealed class Program
                     inhibitRetrieval = true;
                     break;
 
+                case "--route-probe":
+                    routeProbe = NextValue(args, ref index, "--route-probe");
+                    break;
+
                 case "--host-log":
                     // Diagnostic: print routing decisions (intents, search query, plan) to stderr.
                     Aukenid.Core.Engine.HostLog.SetEnabled(true);
@@ -134,7 +142,7 @@ internal sealed class Program
             }
         }
 
-        return new CliOptions(gguf, template, showHelp, machine, inhibitDocumentCreation, inhibitRetrieval, deterministic);
+        return new CliOptions(gguf, template, showHelp, machine, inhibitDocumentCreation, inhibitRetrieval, deterministic, routeProbe);
     }
 
     private static string NextValue(string[] args, ref int index, string option)
@@ -203,6 +211,11 @@ internal sealed class CliApp
 
         var modelName = engine.ActiveModelName ?? Path.GetFileNameWithoutExtension(ggufPath);
         statusWriter.WriteLine($"Ready ({modelName}).");
+
+        if (options.RouteProbePath is not null)
+        {
+            return await RunRouteProbesAsync(engine, options.RouteProbePath);
+        }
 
         if (!_machineMode)
         {
@@ -622,6 +635,53 @@ internal sealed class CliApp
         Console.WriteLine();
     }
 
+    // Diagnostic only: runs the same two routing stages as TurnOrchestrator (intent detection,
+    // then the tooling stage) for each probe, without generating an answer or searching.
+    private static async Task<int> RunRouteProbesAsync(IChatEngine engine, string path)
+    {
+        using var probes = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(path));
+        foreach (var probe in probes.RootElement.EnumerateArray())
+        {
+            var id = probe.GetProperty("id").GetString() ?? string.Empty;
+            var prompt = probe.GetProperty("prompt").GetString() ?? string.Empty;
+            var history = new List<ChatTurn>();
+            if (probe.TryGetProperty("history", out var historyElement))
+            {
+                foreach (var turn in historyElement.EnumerateArray())
+                {
+                    history.Add(new ChatTurn(turn.GetProperty("role").GetString() ?? "user", turn.GetProperty("content").GetString() ?? string.Empty));
+                }
+            }
+
+            IReadOnlyList<ChatTurn> recentTurns = history.Count <= 6 ? history : history.GetRange(history.Count - 6, 6);
+            var detection = await engine.DetectIntentsAsync(recentTurns, prompt, CancellationToken.None);
+            var stage1 = ToolRouter.PlanForTurn(prompt, detection, hasAttachments: false, recentTurns);
+            var final = stage1;
+            string? toolingQuery = null;
+            if (stage1.Any && !ToolRouter.HasHardRetrievalSignal(prompt))
+            {
+                toolingQuery = await engine.DecideSearchQueryAsync(recentTurns, prompt, CancellationToken.None);
+                final = ToolRouter.ApplyToolingDecision(stage1, toolingQuery);
+            }
+
+            // Also ask the tooling stage when stage 1 proposed nothing, to see what it would say alone.
+            var toolingAlone = toolingQuery ?? await engine.DecideSearchQueryAsync(recentTurns, prompt, CancellationToken.None);
+
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                id,
+                stage1Intents = detection.Intents.ToString(),
+                stage1Search = stage1.Any,
+                stage1Query = stage1.Query,
+                finalSearch = final.Any,
+                finalQuery = final.Query,
+                toolingAlone,
+            }));
+        }
+
+        return 0;
+    }
+
     private void PrintUsage(string? error = null)
     {
         if (!string.IsNullOrWhiteSpace(error))
@@ -728,7 +788,7 @@ internal static class ConsoleStyling
     }
 }
 
-internal readonly record struct CliOptions(string? GgufPath, string? Template, bool ShowHelp, bool Machine, bool InhibitDocumentCreation, bool InhibitRetrieval, bool Deterministic);
+internal readonly record struct CliOptions(string? GgufPath, string? Template, bool ShowHelp, bool Machine, bool InhibitDocumentCreation, bool InhibitRetrieval, bool Deterministic, string? RouteProbePath = null);
 
 internal readonly record struct CommandLine(string Command, string Rest)
 {

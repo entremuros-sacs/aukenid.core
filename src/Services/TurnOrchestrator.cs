@@ -152,6 +152,15 @@ public sealed class TurnOrchestrator
             };
         }
 
+        // Tooling stage: intent detection only proposes a search. A separate, narrow model call
+        // decides whether the newest message really needs a lookup and writes the query. Pasted
+        // URLs/DOIs are retrieval targets by themselves and skip the check.
+        if (plan.Any && !ToolRouter.HasHardRetrievalSignal(input.Content))
+        {
+            var toolingQuery = await _chatEngine.DecideSearchQueryAsync(recentTurns, input.Content, cancellationToken);
+            plan = ToolRouter.ApplyToolingDecision(plan, toolingQuery);
+        }
+
         // Deterministic guardrail: local models can get stuck asking clarification after
         // clarification instead of drafting. If we're in document mode and we already asked enough
         // questions recently, proceed to draft with reasonable defaults.

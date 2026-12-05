@@ -2,6 +2,7 @@ namespace Aukenid.Core.Engine;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -271,6 +272,66 @@ public static partial class ToolRouter
             || PubmedId().IsMatch(prompt);
     }
 
+
+    /// <summary>True when the message itself carries a retrieval target (URL, DOI, arXiv/PubMed id).</summary>
+    public static bool HasHardRetrievalSignal(string prompt) => HardSignalsAsIntents(prompt) != IntentKind.None;
+
+    /// <summary>
+    /// Reads the tooling stage's reply: a short query, or NONE / empty when no lookup is needed.
+    /// </summary>
+    public static string ParseToolingQuery(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        // First non-empty line only; small models sometimes add an explanation after it.
+        var line = raw.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? string.Empty;
+        line = CleanToolingLine(line);
+        if (line.StartsWith("query:", StringComparison.OrdinalIgnoreCase))
+        {
+            line = CleanToolingLine(line["query:".Length..]);
+        }
+
+        if (line.Length == 0 || line.Equals("none", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Empty;
+        }
+
+        var words = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return string.Join(' ', words.Take(10));
+    }
+
+    // Quotes and backticks are stripped from both ends; a period only from the end, so a query
+    // such as ".NET latest version" keeps its leading dot.
+    private static string CleanToolingLine(string line) =>
+        line.Trim().Trim('"', '\'', '`', ' ').TrimEnd('.').Trim();
+
+    /// <summary>
+    /// Applies the tooling stage's decision to a plan that proposes a search. An empty query
+    /// removes every search step; a non-empty one replaces the plan's query. Null (no decision)
+    /// leaves the plan unchanged.
+    /// </summary>
+    public static Plan ApplyToolingDecision(Plan plan, string? toolingQuery)
+    {
+        if (!plan.Any || toolingQuery is null)
+        {
+            return plan;
+        }
+
+        if (toolingQuery.Length == 0)
+        {
+            return plan with
+            {
+                Steps = plan.Steps & ~(PlanKind.Web | PlanKind.Wiki | PlanKind.Scholar),
+                Intents = plan.Intents & ~(IntentKind.SearchWeb | IntentKind.SearchWiki | IntentKind.SearchScholar),
+                Query = null,
+            };
+        }
+
+        return plan with { Query = toolingQuery };
+    }
 
     private static IntentKind HardSignalsAsIntents(string prompt)
     {

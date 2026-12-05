@@ -55,4 +55,7 @@ public sealed class NoChatEngine : IChatEngine
 
     public Task<ToolRouter.IntentDetection> DetectIntentsAsync(IReadOnlyList<ChatTurn> recentTurns, string prompt, CancellationToken cancellationToken) =>
         Task.FromResult(ToolRouter.IntentDetection.Default);
+
+    public Task<string?> DecideSearchQueryAsync(IReadOnlyList<ChatTurn> recentTurns, string prompt, CancellationToken cancellationToken) =>
+        Task.FromResult<string?>(null);
 }

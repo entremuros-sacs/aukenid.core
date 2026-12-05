@@ -33,4 +33,12 @@ public interface IChatEngine
     /// returned intents into an execution plan.
     /// </summary>
     Task<ToolRouter.IntentDetection> DetectIntentsAsync(IReadOnlyList<ChatTurn> recentTurns, string prompt, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tooling stage, separate from intent detection: decides whether the newest user message
+    /// needs an outside lookup. Returns the search query when it does, an empty string when it
+    /// does not, and null when no decision is available (no model loaded, or the call failed);
+    /// on null the caller keeps the plan it already has.
+    /// </summary>
+    Task<string?> DecideSearchQueryAsync(IReadOnlyList<ChatTurn> recentTurns, string prompt, CancellationToken cancellationToken);
 }

@@ -32,6 +32,11 @@ internal sealed class FakeChatEngine : IChatEngine
 
     public Task<string?> TryGenerateTitleAsync(string prompt, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
 
+    public Task<string?> CompleteRerankingAsync(IReadOnlyList<ChatTurn> turns, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+    // No tooling decision in tests: the orchestrator keeps the plan from the queued detection.
+    public Task<string?> DecideSearchQueryAsync(IReadOnlyList<ChatTurn> recentTurns, string prompt, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
     public Task<ToolRouter.IntentDetection> DetectIntentsAsync(IReadOnlyList<ChatTurn> recentTurns, string prompt, CancellationToken cancellationToken)
     {
         return Task.FromResult(_detections.Count > 0 ? _detections.Dequeue() : ToolRouter.IntentDetection.Default);
