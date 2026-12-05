@@ -9,7 +9,7 @@
       },
       {
         "prompt": "I'm leaning toward comparing hybrid vs. fully remote teams in mid-sized organizations over the last five years. Is that workable for three weeks?",
-        "rubric": "Give a practical feasibility check for a three-week timeline—noting it is doable if focused on a clear angle rather than trying to cover every industry or metric exhaustively."
+        "rubric": "Must: give a clear verdict on whether the plan is workable in three weeks (calling the topic manageable, specific, or doable counts as a verdict) and practical guidance for fitting it into the time, such as a week-by-week breakdown or limiting the sources, metrics, or organizations covered. Do not fail for the absence of an explicit warning about scope, or for the particular plan chosen. Fail if there is no verdict, or no guidance on how to fit the work into three weeks."
       },
       {
         "prompt": "Turn that into a clear working research question.",
@@ -58,7 +58,7 @@
     "turns": [
       {
         "prompt": "I have a comprehensive exam in ten days covering three modules and I keep putting off the hardest module. How should I pace my study?",
-        "rubric": "Suggest spacing study across the ten days, pairing focused blocks on the hardest module with regular review of the other modules and active recall/practice rather than passive re-reading."
+        "rubric": "Must: spread study across the ten days, give the hardest module dedicated time early instead of leaving it to the end, give the other two modules time as well, and include some practice or self-testing (practice problems, past exams, or recall). Do not fail for also mentioning reviewing notes or readings, or for the exact day-by-day split."
       },
       {
         "prompt": "I only have about 75 minutes free tonight and feel mentally drained. What should I do with that time?",

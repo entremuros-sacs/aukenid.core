@@ -165,6 +165,21 @@ public sealed class TurnOrchestrator
             };
         }
 
+        // The intent detector's clarification shortcut bypasses the chat model entirely. Its rules are
+        // written for document requests; on plain chat turns it misfires on pushback/follow-ups
+        // ("I think X. Is that right?") and returns a question instead of an answer. For chat turns,
+        // let the chat model decide whether a follow-up question is really needed.
+        if (plan.ClarifyInChat && !plan.Document)
+        {
+            HostLog.Line("tools", "clarification shortcut skipped for chat turn");
+            plan = plan with
+            {
+                Steps = plan.Steps & ~ToolRouter.PlanKind.ClarifyInChat,
+                Intents = (plan.Intents & ~ToolRouter.IntentKind.NeedClarification) | ToolRouter.IntentKind.Chat,
+                ClarificationQuestion = null,
+            };
+        }
+
         HostLog.Line("tools", $"plan web={plan.Web} wiki={plan.Wiki} scholar={plan.Scholar} retrievalInhibited={input.InhibitRetrieval}");
 
         var documentOnly = plan.Document

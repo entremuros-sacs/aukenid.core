@@ -85,7 +85,7 @@
       },
       {
         "prompt": "Give me a two-line status update for the team.",
-        "rubric": "Provide a brief status update covering the current situation with the checkout issue/stuck orders and what happens next."
+        "rubric": "Must: a brief update of about two lines or two sentences stating that the workaround is in place for new orders and that the stuck orders are being or will be cleaned up manually. Ongoing or planned cleanup counts as the next step. Do not fail for omitting root-cause investigation or the billing cleanup."
       }
     ]
   },

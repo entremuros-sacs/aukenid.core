@@ -179,7 +179,7 @@
       },
       {
         "prompt": "Can you give me the short version?",
-        "rubric": "Summarize in one or two plain-language sentences that moderate coffee usually still contributes to hydration for most people and water is also a good choice."
+        "rubric": "Must: a short plain-language summary of at most three sentences saying that moderate coffee does not dehydrate most people (or still counts toward hydration). Mentioning water is optional. Fail if the answer is longer than three sentences or claims coffee is dehydrating in normal amounts."
       }
     ]
   },

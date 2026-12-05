@@ -66,6 +66,7 @@ internal sealed class Program
               --deterministic        Use greedy model decoding and a fixed reference date for repeatable test runs
               --inhibit-document-creation  Keep document requests in regular chat without creating documents
               --inhibit-retrieval    Disable web, Wikipedia, and scholar retrieval for this CLI session
+              --host-log             Print routing diagnostics (intents, search query, plan) to stderr
               -h | --help            Show help
 
             See:
@@ -117,6 +118,11 @@ internal sealed class Program
 
                 case "--inhibit-retrieval":
                     inhibitRetrieval = true;
+                    break;
+
+                case "--host-log":
+                    // Diagnostic: print routing decisions (intents, search query, plan) to stderr.
+                    Aukenid.Core.Engine.HostLog.SetEnabled(true);
                     break;
 
                 default:

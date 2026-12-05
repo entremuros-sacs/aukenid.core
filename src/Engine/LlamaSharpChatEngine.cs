@@ -554,7 +554,11 @@ public sealed class LlamaSharpChatEngine : IChatEngine, IDisposable
             return $"{role}: {CollapseAndCap(turn.Content, 300)}";
         });
 
-        return "Recent conversation:\n" + string.Join('\n', lines) + "\n\nNewest message: " + prompt;
+        // The closing reminder matters for small models: without it they route the whole folded
+        // conversation (earlier requests, long assistant answers) instead of the newest message,
+        // which produced spurious "document" and "search.web" intents on plain follow-ups.
+        return "Recent conversation:\n" + string.Join('\n', lines) + "\n\nNewest message: " + prompt
+            + "\n\nRoute ONLY the newest message. The recent conversation is background: use it only to understand what the newest message refers to and to set newTopic. Earlier requests are already handled; do not route them again.";
     }
 
     private static string CollapseAndCap(string text, int maxChars)
