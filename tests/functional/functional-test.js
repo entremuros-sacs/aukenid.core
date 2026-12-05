@@ -365,8 +365,23 @@ function renderReportSummary(report) {
     else if (rawStatus === "running" && testCase.currentTurn > 0) {
       status = `running (turn ${testCase.currentTurn}/${testCase.totalTurns})`;
     }
-    return `| ${testCase.id} | [${description}](#${caseAnchorId(testCase.id)}) | ${testCase.totalTurns} | ${status} | ${testCase.failedTurn} |`;
+    return [
+      String(testCase.id),
+      `[${description}](#${caseAnchorId(testCase.id)})`,
+      String(testCase.totalTurns),
+      status,
+      String(testCase.failedTurn),
+    ];
   });
+  const headers = ["Test case", "Description", "Total turns", "Status", "at turn"];
+  const widths = headers.map((header, index) => Math.max(
+    header.length,
+    ...rows.map(row => row[index].length),
+  ));
+  const formatRow = cells => `| ${cells.map((cell, index) => cell.padEnd(widths[index])).join(" | ")} |`;
+  const separator = `| ${widths.map((width, index) => index === 2
+    ? `${"-".repeat(Math.max(3, width - 1))}:`
+    : "-".repeat(Math.max(3, width))).join(" | ")} |`;
   return [
     "# Functional test results",
     "",
@@ -375,9 +390,9 @@ function renderReportSummary(report) {
     `- **Grand total: ${passCount} passed, ${partialCount} partial, ${failCount} failed, ${errorCount} errors (${report.cases.length} cases).**`,
     `- Progress: ${completedCount}/${report.cases.length} complete; ${runningCount} running, ${pendingCount} pending.`,
     "",
-    "| Test case | Description | Total turns | Status | at turn |",
-    "|---|---|---:|---|---|",
-    ...rows,
+    formatRow(headers),
+    separator,
+    ...rows.map(formatRow),
     "",
     "---",
     "",
