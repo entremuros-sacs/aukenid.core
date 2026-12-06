@@ -351,6 +351,11 @@ function renderReportSummary(report) {
   const runningCount = statuses.filter(status => status === "running").length;
   const pendingCount = statuses.filter(status => status === "pending").length;
   const completedCount = passCount + partialCount + failCount + errorCount;
+  // Overall score: turns the judge passed over all configured turns. Turns never reached because
+  // their case stopped at a hard failure count as not passed; partial turns do not count as passed.
+  const totalTurnCount = report.cases.reduce((sum, testCase) => sum + testCase.totalTurns, 0);
+  const passedTurnCount = report.cases.reduce((sum, testCase) => sum + (testCase.passedTurns || 0), 0);
+  const scorePercent = totalTurnCount > 0 ? Math.round((passedTurnCount / totalTurnCount) * 100) : 0;
   const rows = report.cases.map(testCase => {
     const rawStatus = String(testCase.status).replaceAll("*", "");
     const description = testCase.description
@@ -373,22 +378,24 @@ function renderReportSummary(report) {
       String(testCase.failedTurn),
     ];
   });
-  const headers = ["Test<br>case", "Description", "Total<br> turns", "Status", "at turn"];
-  const widths = headers.map((_, index) => rows.reduce(
+  // Header and separator are literal: only the data rows are padded to a common width.
+  const header = "| Test<br>case | Description | Total<br> turns | Status | at turn |";
+  const separator = "| --- | --- | :---: | --- | :---: |";
+  const widths = (rows[0] ?? []).map((_, index) => rows.reduce(
     (width, row) => Math.max(width, row[index].length),
     0,
   ));
   const formatRow = cells => `| ${cells.map((cell, index) => cell.padEnd(widths[index])).join(" | ")} |`;
-  const separator = `| ${"-".repeat(Math.max(3, "Test case".length, widths[0]))} | ${"-".repeat(Math.max(3, widths[1]))} | :---: | --- | :---: |`;
   return [
     "# Functional test results",
     "",
     `- Started: ${report.startedAt}`,
     ...(report.completedAt ? [`- Completed: ${report.completedAt}`, `- Duration: ${report.elapsedDisplay}`] : []),
     `- **Grand total: ${passCount} passed, ${partialCount} partial, ${failCount} failed, ${errorCount} errors (${report.cases.length} cases).**`,
+    `- SCORE: ${scorePercent}%`,
     `- Progress: ${completedCount}/${report.cases.length} complete; ${runningCount} running, ${pendingCount} pending.`,
     "",
-    formatRow(headers),
+    header,
     separator,
     ...rows.map(formatRow),
     "",
@@ -439,6 +446,7 @@ function initializeReport(config, selectedCases) {
       totalTurns: Array.isArray(testCase.turns) ? testCase.turns.length : 0,
       status: "pending",
       currentTurn: 0,
+      passedTurns: 0,
       failedTurn: "—",
       failure: "",
     })),
@@ -970,6 +978,7 @@ async function runCase(testCase, config, apiKey, dotnet, report) {
       }
     } else {
       writeReport("**Turn outcome:** PASSED\n\n");
+      record.passedTurns += 1;
     }
     record.failedTurn = failedTurn;
     record.failure = failure;
