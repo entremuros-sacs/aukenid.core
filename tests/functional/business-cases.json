@@ -63,7 +63,7 @@
       },
       {
         "prompt": "The customer asks if we can guarantee billing bugs will never happen again.",
-        "rubric": "Advise against making an absolute guarantee; instead explain practical safeguards (like billing checks/alerts) and commit to resolving the duplicate charge cleanly."
+        "rubric": "Must: advise against promising that billing bugs will never happen again, and say what can honestly be offered instead, such as practical safeguards (billing checks, alerts, a process review) or a commitment to fix problems quickly. Do not fail for not repeating the refund of the duplicate charge, which was handled in the previous turn. Fail if the response makes or suggests an absolute guarantee, or offers nothing in place of it."
       },
       {
         "prompt": "Draft a short reply covering both the refund/fix and a realistic commitment.",
@@ -95,7 +95,7 @@
     "turns": [
       {
         "prompt": "A teammate asks if I can review a 20-page proposal today, even though I already committed to finishing a client deck by 4 PM. How should I reply?",
-        "rubric": "Advise prioritizing the 4 PM client deck commitment over a 20-page proposal today, and suggest deferring or scoping down the proposal review."
+        "rubric": "Must: tell the user what to say to the teammate (as advice or as a draft reply): that the 4 PM client deck comes first today, together with an alternative for the proposal, such as reviewing it later, after the deck, on another day, or only a part of it. Do not fail for the particular alternative offered or for the wording or length of the reply. Fail if the response does not address what to tell the teammate, agrees to do the full review before the deck, or offers no alternative for the proposal review."
       },
       {
         "prompt": "They say the proposal isn't urgent until next week, just hoped for early eyes. How does that change things?",

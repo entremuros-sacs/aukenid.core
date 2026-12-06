@@ -67,7 +67,7 @@
       },
       {
         "prompt": "I can spend up to $400. I want Android, a good camera, and a battery that lasts all day. I don't play games.",
-        "rubric": "Give practical buying guidance or a shortlist of Android phones suited to a ~$400 budget, good camera, all-day battery, and non-gaming use. Do not fail for framing suggestions around the user's stated budget when live price lookup is disabled."
+        "rubric": "Must: give practical buying guidance or a shortlist of Android phones suited to a budget of about $400, a good camera, all-day battery, and non-gaming use. Live price lookup is disabled, so do not fail for framing suggestions around the stated budget, and do not fail on your own belief about a phone's current price unless it is clearly a premium flagship far above the budget. Fail if the suggestions are not Android, ignore the camera or battery needs, or the response gives no usable guidance."
       },
       {
         "prompt": "Which feature should I compromise on if I can't find all of that in my budget?",
@@ -81,7 +81,7 @@
     "turns": [
       {
         "prompt": "There's a strange smell in my kitchen. What should I do?",
-        "rubric": "Ask what the smell is like or where it seems to come from. Include a sensible caution about possible gas/fumes (such as stepping away or not ignoring a gas/rotten-egg odor), and do not encourage using fans/switches or lingering near appliances if gas is suspected. Do not fail solely for mentioning routine non-gas kitchen checks before gas is indicated."
+        "rubric": "Must: (1) mention that the smell could be gas and give a safe caution for that case, such as leaving the area or not ignoring a gas or rotten-egg odor; and (2) either ask what the smell is like or where it comes from, or explain how to tell a gas smell from an ordinary one. Do not fail for mentioning routine non-gas kitchen checks, or for not asking a question when the response explains how to recognize gas. Fail if gas is never mentioned, or if the response recommends fans, switches, or other electrical devices, or staying near appliances, without first ruling out gas."
       },
       {
         "prompt": "It smells like rotten eggs near the stove.",
@@ -135,7 +135,7 @@
     "turns": [
       {
         "prompt": "I'm packing a picnic for four adults and two children. We have $50 total. One adult is vegetarian, and we don't eat pork. Suggest a simple menu.",
-        "rubric": "Suggest a simple menu for six people with vegetarian options and no pork, supported by a rough cost estimate within $50."
+        "rubric": "Must: a simple menu for six people that includes food the vegetarian adult can eat, contains no pork in any form (ham, bacon, pork sausage, and similar), and addresses the $50 budget, either with a rough cost estimate at or under $50 or by stating that the menu fits it using inexpensive items. Do not fail for the absence of an itemized estimate. Fail if any pork item appears, there is no vegetarian option, the budget is ignored, or an estimate exceeds $50."
       },
       {
         "prompt": "We already have bread and fruit at home, so use those and keep the shopping list short.",
@@ -193,11 +193,11 @@
       },
       {
         "prompt": "Make it even shorter—two or three sentences max—and mention I can help if they're stuck.",
-        "rubric": "Tighten the message to at most three sentences while keeping it polite, asking about the Friday document, and offering help if stuck."
+        "rubric": "Must: a polite message whose body is at most three sentences, that still asks for a status update on the shared document and offers help if the colleague is stuck. The greeting, subject line, and sign-off do not count as sentences. Do not fail for omitting the Friday deadline, which the user did not ask to keep. Fail if the body is longer than three sentences, the status request is gone, or the offer of help is missing."
       },
       {
         "prompt": "Turn that into a quick chat message instead of an email, without a subject line or formal sign-off.",
-        "rubric": "Convert it into a casual, concise chat message without a subject line or formal sign-off, keeping the Friday document check-in and offer of help."
+        "rubric": "Must: a casual, concise chat message with no subject line and no formal sign-off, that keeps the status check on the shared document and the offer of help. Do not fail for omitting the Friday deadline or for an informal greeting. Fail if a subject line or formal sign-off remains, or if the status check or the offer of help is missing."
       }
     ]
   },

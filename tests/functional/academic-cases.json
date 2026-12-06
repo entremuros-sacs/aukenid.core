@@ -23,7 +23,7 @@
     "turns": [
       {
         "prompt": "I have four dense academic articles to read before a seminar on Thursday. I always end up highlighting half the page and forgetting what each paper actually argued. What's a better approach?",
-        "rubric": "Recommend active reading habits such as identifying the core thesis/argument, key evidence or method, and limitations per paper, plus brief summary notes rather than heavy highlighting."
+        "rubric": "Must: recommend a reading method that replaces heavy highlighting with capturing, for each paper, its main argument or claim in brief notes or a short summary. Recording other elements per paper (evidence, method, limitations, own questions) is welcome but no particular element beyond the main argument is required. Do not fail for the absence of limitations, or for allowing some selective highlighting. Fail if the advice does not include a way to record what each paper argues, or only tells the user to highlight less."
       },
       {
         "prompt": "Say Paper 1 argues a widely cited study overstates its effect size because of sample bias, while Paper 2 defends the original finding using a different dataset. How should I track that for discussion?",
@@ -58,7 +58,7 @@
     "turns": [
       {
         "prompt": "I have a comprehensive exam in ten days covering three modules and I keep putting off the hardest module. How should I pace my study?",
-        "rubric": "Must: spread study across the ten days, give the hardest module dedicated time early instead of leaving it to the end, give the other two modules time as well, and include some practice or self-testing (practice problems, past exams, or recall). Do not fail for also mentioning reviewing notes or readings, or for the exact day-by-day split."
+        "rubric": "Must: spread study across the ten days, give the hardest module dedicated time from the first days instead of leaving it to the end, give the other two modules time as well, and include some practice or self-testing (practice problems, past exams, or recall). A fixed share of each day's study for the hardest module, starting on the first days, counts as giving it time early. Do not fail for also mentioning reviewing notes or readings, or for the exact day-by-day split. Fail if the hardest module is postponed or gets no dedicated time."
       },
       {
         "prompt": "I only have about 75 minutes free tonight and feel mentally drained. What should I do with that time?",
@@ -66,7 +66,7 @@
       },
       {
         "prompt": "Keep it to three short steps for tonight.",
-        "rubric": "Provide three brief, realistic steps fitting a 75-minute low-energy session."
+        "rubric": "Must: exactly three short steps that suit a tired evening and fit within about 75 minutes. Do not fail if the steps add up to less than 75 minutes or if no durations are given. Fail if there are more or fewer than three steps, if the steps are long or demanding, or if they clearly exceed 75 minutes."
       }
     ]
   },
@@ -80,7 +80,7 @@
       },
       {
         "prompt": "Now explain why it matters when evaluating evidence in an academic paper.",
-        "rubric": "Connect confirmation bias to scholarly evaluation, such as checking whether authors selectively cite supporting evidence, overlook counterevidence, or frame ambiguous findings to fit their hypothesis."
+        "rubric": "Must: explain how confirmation bias distorts the evaluation of evidence in academic work, with at least one concrete mechanism, such as selectively citing supporting evidence, overlooking or dismissing counterevidence, or framing ambiguous findings to fit a hypothesis. The bias of the authors and the bias of the reader or researcher both count. Do not fail for covering only one or two mechanisms. Fail if the answer only repeats the definition without connecting it to evaluating evidence."
       },
       {
         "prompt": "Summarize both points in two short sentences.",
